@@ -89,6 +89,7 @@ class TranslationPopup(QWidget):
         self._play_tgt_callback: Optional[Callable[[], None]] = None
         self._src_label: str = "▶ EN"
         self._tgt_label: str = "▶ RU"
+        self._translated_text: str = ""
 
         self._bg: QColor = _THEMES["dark"]["bg"]  # используется в paintEvent
         self._separators: list[QFrame] = []        # для обновления стилей при смене темы
@@ -106,6 +107,11 @@ class TranslationPopup(QWidget):
         self._loading_timer = QTimer(self)
         self._loading_timer.setInterval(350)
         self._loading_timer.timeout.connect(self._tick_loading)
+
+        self._copy_reset_timer = QTimer(self)
+        self._copy_reset_timer.setSingleShot(True)
+        self._copy_reset_timer.setInterval(1500)
+        self._copy_reset_timer.timeout.connect(self._reset_copy_button)
         self._loading_step = 0
         self._loading_word = "переводим"  # переопределяется в start_loading()
 
@@ -294,7 +300,25 @@ class TranslationPopup(QWidget):
         self._btn_play_tgt.clicked.connect(self._on_tgt_clicked)
         bottom_row.addWidget(self._btn_play_tgt)
 
+        self._btn_copy = QPushButton("⎘ Копировать")
+        self._btn_copy.setFixedHeight(28)
+        self._btn_copy.setVisible(False)
+        self._btn_copy.clicked.connect(self._on_copy_clicked)
+        bottom_row.addWidget(self._btn_copy)
+
         root.addLayout(bottom_row)
+
+    def _on_copy_clicked(self) -> None:
+        if not self._translated_text:
+            return
+        QApplication.clipboard().setText(self._translated_text)
+        self._btn_copy.setText("✓ Скопировано")
+        self._btn_copy.setEnabled(False)
+        self._copy_reset_timer.start()
+
+    def _reset_copy_button(self) -> None:
+        self._btn_copy.setText("⎘ Копировать")
+        self._btn_copy.setEnabled(True)
 
     def _on_close_clicked(self) -> None:
         self.closed.emit()
@@ -349,6 +373,7 @@ class TranslationPopup(QWidget):
         """
         self._btn_play_src.setStyleSheet(btn_style)
         self._btn_play_tgt.setStyleSheet(btn_style)
+        self._btn_copy.setStyleSheet(btn_style)
         sep_style = (
             f"background: {c['surface']}; max-height: 1px; border: none;"
         )
@@ -392,6 +417,8 @@ class TranslationPopup(QWidget):
         self._label_ipa.setVisible(False)
         self._btn_play_src.setVisible(False)
         self._btn_play_tgt.setVisible(False)
+        self._btn_copy.setVisible(False)
+        self._translated_text = ""
 
         self._loading_step = 0
         self._loading_timer.start()
@@ -422,6 +449,9 @@ class TranslationPopup(QWidget):
 
         self._btn_play_src.setVisible(False)
         self._btn_play_tgt.setVisible(False)
+        self._translated_text = translated
+        self._btn_copy.setText("⎘ Копировать")
+        self._btn_copy.setVisible(bool(translated))
         self._scroll_area.verticalScrollBar().setValue(0)
 
         if not self._user_resized:

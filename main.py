@@ -98,6 +98,23 @@ def _create_tray_icon() -> QIcon:
 
 
 # ---------------------------------------------------------------------------
+# Вспомогательные функции
+# ---------------------------------------------------------------------------
+
+def truncate_for_translate(text: str, limit: int) -> str:
+    """Обрезает текст до limit символов по ближайшей границе предложения."""
+    if len(text) <= limit:
+        return text
+    cut = max(
+        text.rfind(". ", 0, limit),
+        text.rfind("! ", 0, limit),
+        text.rfind("? ", 0, limit),
+        text.rfind("\n",  0, limit),
+    )
+    return text[:cut + 1] if cut > limit // 2 else text[:limit]
+
+
+# ---------------------------------------------------------------------------
 # main()
 # ---------------------------------------------------------------------------
 
@@ -312,17 +329,7 @@ def main() -> int:
         loading_word = LOADING_WORDS.get(app_settings.target_lang, "translating")
         popup.start_loading(text, loading_word=loading_word)
 
-        # Обрезаем на границе предложения, чтобы DeepL ответил быстро
-        if len(text) > _TRANSLATE_MAX:
-            cut = max(
-                text.rfind(". ", 0, _TRANSLATE_MAX),
-                text.rfind("! ", 0, _TRANSLATE_MAX),
-                text.rfind("? ", 0, _TRANSLATE_MAX),
-                text.rfind("\n",  0, _TRANSLATE_MAX),
-            )
-            translate_text = text[: cut + 1] if cut > _TRANSLATE_MAX // 2 else text[:_TRANSLATE_MAX]
-        else:
-            translate_text = text
+        translate_text = truncate_for_translate(text, _TRANSLATE_MAX)
 
         def pipeline_task() -> None:
             try:

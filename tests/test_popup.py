@@ -176,6 +176,76 @@ def test_enable_tgt_button_restores_state(popup: TranslationPopup) -> None:
     assert popup._btn_play_tgt.text() == "▶ RU"
 
 
+# --- Кнопка «Копировать» ---
+
+def test_copy_button_initially_hidden(popup: TranslationPopup) -> None:
+    """Кнопка копирования скрыта до появления перевода."""
+    assert not popup._btn_copy.isVisible()
+
+
+def test_copy_button_shown_after_translation(popup: TranslationPopup) -> None:
+    """show_translation() показывает кнопку копирования."""
+    popup.show_translation("hello", "Привет")
+    assert not popup._btn_copy.isHidden()
+
+
+def test_copy_button_hidden_during_loading(popup: TranslationPopup) -> None:
+    """start_loading() скрывает кнопку копирования."""
+    popup.show_translation("hello", "Привет")
+    popup.start_loading("new text")
+    assert popup._btn_copy.isHidden()
+
+
+def test_copy_button_hidden_for_empty_translation(popup: TranslationPopup) -> None:
+    """Пустой перевод — кнопка скрыта."""
+    popup.show_translation("hello", "")
+    assert popup._btn_copy.isHidden()
+
+
+def test_copy_button_stores_translated_text(popup: TranslationPopup) -> None:
+    """Кнопка хранит текущий перевод для копирования."""
+    popup.show_translation("hello", "Привет")
+    assert popup._translated_text == "Привет"
+
+
+def test_copy_button_changes_text_on_click(qapp, popup: TranslationPopup) -> None:
+    """При клике текст кнопки меняется на «✓ Скопировано»."""
+    popup.show_translation("hello", "Привет")
+    popup._on_copy_clicked()
+    assert popup._btn_copy.text() == "✓ Скопировано"
+    assert not popup._btn_copy.isEnabled()
+
+
+def test_copy_button_copies_to_clipboard(qapp, popup: TranslationPopup) -> None:
+    """При клике текст перевода попадает в буфер обмена."""
+    popup.show_translation("hello", "Привет")
+    popup._on_copy_clicked()
+    assert qapp.clipboard().text() == "Привет"
+
+
+def test_copy_button_updates_on_new_translation(popup: TranslationPopup) -> None:
+    """После нового перевода кнопка сохраняет актуальный текст."""
+    popup.show_translation("hello", "Привет")
+    popup.show_translation("world", "Мир")
+    assert popup._translated_text == "Мир"
+
+
+def test_set_ipa_shows_label(popup: TranslationPopup) -> None:
+    """set_ipa() делает IPA-метку видимой и устанавливает текст."""
+    popup.show_translation("hello", "Привет")
+    popup.set_ipa("/həlˈoʊ/")
+    assert not popup._label_ipa.isHidden()
+    assert popup._label_ipa.text() == "/həlˈoʊ/"
+
+
+def test_set_ipa_ignores_empty(popup: TranslationPopup) -> None:
+    """set_ipa() с пустой строкой не меняет видимость метки."""
+    popup.show_translation("hello", "Привет")
+    assert popup._label_ipa.isHidden()
+    popup.set_ipa("")
+    assert popup._label_ipa.isHidden()
+
+
 # --- Генерационный счётчик (логика в main.py, тестируем паттерн) ---
 
 def test_generation_counter_discards_stale_result() -> None:
