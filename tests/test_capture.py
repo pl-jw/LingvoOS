@@ -1,0 +1,167 @@
+"""
+Тесты CaptureService.
+
+ОБУЧЕНИЕ:
+- В тестах НЕЛЬЗЯ полагаться на реальную клавиатуру (на CI её нет, и это медленно).
+- monkeypatch — фикстура pytest, которая временно подменяет функции/атрибуты,
+  а после теста возвращает оригиналы. Идеально для подмены I/O в тестах.
+- Мы вызываем _on_hotkey() напрямую — это «приватный» метод (с подчёркиванием),
+  но в тестах так делать допустимо: мы тестируем поведение, не публичный API.
+- _matches() тестируем напрямую: симулируем пресет нажатых клавиш + новую клавишу.
+"""
+import pytest
+from pynput.keyboard import Key, KeyCode
+
+from src.core.capture import CaptureService, _parse_hotkey
+from src.core import capture as capture_module
+
+
+# --- Тесты разбора хоткея ---
+
+def test_parse_hotkey_basic() -> None:
+    """ctrl+shift+q → модификаторы + VK 81 (Q)."""
+    spec = _parse_hotkey("ctrl+shift+q")
+    assert spec["ctrl"] is True
+    assert spec["shift"] is True
+    assert spec["alt"] is False
+    assert spec["vk"] == ord("Q")   # 81
+    assert spec["special"] is None
+
+
+def test_parse_hotkey_ctrl_alt() -> None:
+    """ctrl+alt+q → модификаторы alt+ctrl, без shift."""
+    spec = _parse_hotkey("ctrl+alt+q")
+    assert spec["ctrl"] is True
+    assert spec["shift"] is False
+    assert spec["alt"] is True
+    assert spec["vk"] == 81
+
+
+def test_parse_hotkey_function_key() -> None:
+    """ctrl+f5 → модификатор ctrl, специальная клавиша Key.f5."""
+    spec = _parse_hotkey("ctrl+f5")
+    assert spec["ctrl"] is True
+    assert spec["special"] == Key.f5
+    assert spec["vk"] is None
+
+
+def test_parse_hotkey_case_insensitive() -> None:
+    """Регистр в строке не важен."""
+    spec = _parse_hotkey("CTRL+SHIFT+Q")
+    assert spec["ctrl"] is True
+    assert spec["shift"] is True
+    assert spec["vk"] == 81
+
+
+def test_parse_hotkey_strips_spaces() -> None:
+    """Пробелы вокруг '+' игнорируются."""
+    spec = _parse_hotkey(" ctrl + shift + q ")
+    assert spec["ctrl"] is True
+    assert spec["vk"] == 81
+
+
+# --- Тесты сервиса ---
+
+def test_capture_service_initializes() -> None:
+    """Сервис создаётся, raw_hotkey сохраняется, spec разобран корректно."""
+    s = CaptureService(hotkey="ctrl+shift+q")
+    assert s.raw_hotkey == "ctrl+shift+q"
+    assert s._spec["ctrl"] is True
+    assert s._spec["shift"] is True
+    assert s._spec["vk"] == 81
+
+
+def test_capture_matches_correct_vk(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Хоткей срабатывает когда нажата нужная комбинация по VK-коду."""
+    s = CaptureService(hotkey="ctrl+shift+q")
+
+    # Симулируем: Ctrl и Shift уже нажаты (по _key_id)
+    s._pressed.add(Key.ctrl_l)
+    s._pressed.add(Key.shift_l)
+
+    # Нажимаем клавишу Q по VK-коду 81, char='й' (русская раскладка)
+    q_key_russian = KeyCode.from_vk(81)
+
+    assert s._matches(q_key_russian) is True
+
+
+def test_capture_does_not_match_wrong_vk(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Хоткей НЕ срабатывает при неверной клавише."""
+    s = CaptureService(hotkey="ctrl+shift+q")
+    s._pressed.add(Key.ctrl_l)
+    s._pressed.add(Key.shift_l)
+
+    w_key = KeyCode.from_vk(87)   # W, не Q
+    assert s._matches(w_key) is False
+
+
+def test_capture_does_not_match_missing_modifier() -> None:
+    """Хоткей не срабатывает если не зажат нужный модификатор."""
+    s = CaptureService(hotkey="ctrl+shift+q")
+    # Shift НЕ нажат
+    s._pressed.add(Key.ctrl_l)
+
+    q_key = KeyCode.from_vk(81)
+    assert s._matches(q_key) is False
+
+
+def test_capture_calls_callback_with_clipboard_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    """При срабатывании хоткея текст из буфера попадает в callback."""
+    monkeypatch.setattr(capture_module.pyperclip, "paste", lambda: "hello world")
+
+    captured: list[str] = []
+    s = CaptureService()
+    s.on_capture(lambda text: captured.append(text))
+
+    s._on_hotkey()
+
+    assert captured == ["hello world"]
+
+
+def test_capture_skips_empty_clipboard(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Пустой буфер обмена не должен дёргать callback."""
+    monkeypatch.setattr(capture_module.pyperclip, "paste", lambda: "")
+
+    captured: list[str] = []
+    s = CaptureService()
+    s.on_capture(lambda text: captured.append(text))
+
+    s._on_hotkey()
+
+    assert captured == []
+
+
+def test_capture_skips_whitespace_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Буфер из одних пробелов/переносов — тоже пропускаем."""
+    monkeypatch.setattr(capture_module.pyperclip, "paste", lambda: "   \n\t  ")
+
+    captured: list[str] = []
+    s = CaptureService()
+    s.on_capture(lambda text: captured.append(text))
+
+    s._on_hotkey()
+
+    assert captured == []
+
+
+def test_capture_handles_clipboard_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Если буфер обмена недоступен — не падаем, просто молчим."""
+    def boom() -> str:
+        raise RuntimeError("clipboard is broken")
+
+    monkeypatch.setattr(capture_module.pyperclip, "paste", boom)
+
+    captured: list[str] = []
+    s = CaptureService()
+    s.on_capture(lambda text: captured.append(text))
+
+    s._on_hotkey()
+
+    assert captured == []
+
+
+def test_capture_without_callback_does_not_crash(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Если callback не зарегистрирован — просто warning, без падения."""
+    monkeypatch.setattr(capture_module.pyperclip, "paste", lambda: "hello")
+    s = CaptureService()
+    s._on_hotkey()

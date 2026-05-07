@@ -1,0 +1,406 @@
+"""
+LingvoOS — точка входа в приложение.
+
+Цепочка обработки по хоткею Ctrl+Shift+Q:
+  1. CaptureService (pynput-поток) захватывает текст из буфера обмена.
+  2. capture_bridge.text_captured (сигнал) → on_captured() в главном потоке.
+  3. Popup сразу показывает оригинал + анимацию загрузки.
+  4. Worker (Фаза 1): translate → pipeline_bridge.result_ready → popup показывает перевод СРАЗУ.
+  5. Worker (Фаза 2): IPA (eSpeak) → ipa_bridge.ipa_ready → popup обновляет транскрипцию.
+  6. Worker (Фаза 3): TTS src + tgt → audio_bridge.src_ready / tgt_ready → кнопки появляются по готовности.
+  6. При нажатии кнопки → tts_bridge.play_src_done / play_tgt_done → enable button.
+"""
+import sys
+import signal
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Optional
+
+from PyQt6.QtWidgets import QApplication, QSystemTrayIcon, QMenu
+from PyQt6.QtCore import QObject, pyqtSignal, Qt, QTimer
+from PyQt6.QtGui import QIcon, QPixmap, QPainter, QColor, QFont, QActionGroup
+from loguru import logger
+
+from src.config import settings
+from src.utils.logger import setup_logger
+from src.ui.popup import TranslationPopup
+from src.core.capture import CaptureService
+from src.core.translator import Translator, TranslationResult
+from src.core.phonetics import Phonetics
+from src.core.tts import TTS, init_pygame_mixer
+from src.core.history import TranslationHistory
+from src.core.autostart import is_autostart_enabled, set_autostart
+from src.core.app_settings import (
+    AppSettings, LANGUAGES, TTS_VOICES, LANG_VOICES, THEMES, SRC_VOICES, LOADING_WORDS
+)
+
+
+# ---------------------------------------------------------------------------
+# Сигнальные мосты
+# ---------------------------------------------------------------------------
+
+class CaptureBridge(QObject):
+    text_captured = pyqtSignal(str)
+
+
+class PipelineResult:
+    def __init__(
+        self,
+        translation: TranslationResult,
+        ipa: str,
+        audio_path_src: Optional[Path],
+        audio_path_tgt: Optional[Path],
+        display_original: str = "",
+    ) -> None:
+        self.translation = translation
+        self.ipa = ipa
+        self.audio_path_src = audio_path_src
+        self.audio_path_tgt = audio_path_tgt
+        self.display_original = display_original or translation.source_text
+
+
+class PipelineBridge(QObject):
+    result_ready = pyqtSignal(object)
+
+
+class TtsBridge(QObject):
+    play_src_done = pyqtSignal()
+    play_tgt_done = pyqtSignal()
+
+
+class AudioReadyBridge(QObject):
+    src_ready = pyqtSignal(object, str)   # (Path, button_label)
+    tgt_ready = pyqtSignal(object, str)   # (Path, button_label)
+
+
+class IpaBridge(QObject):
+    ipa_ready = pyqtSignal(str)
+
+
+# ---------------------------------------------------------------------------
+# Иконка трея (рисуем программно)
+# ---------------------------------------------------------------------------
+
+def _create_tray_icon() -> QIcon:
+    pixmap = QPixmap(32, 32)
+    pixmap.fill(QColor(0, 0, 0, 0))
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setBrush(QColor("#89B4FA"))
+    painter.setPen(QColor(0, 0, 0, 0))
+    painter.drawEllipse(1, 1, 30, 30)
+    painter.setPen(QColor("#1E1E2E"))
+    font = QFont("Segoe UI", 15, QFont.Weight.Bold)
+    painter.setFont(font)
+    painter.drawText(pixmap.rect(), int(Qt.AlignmentFlag.AlignCenter), "L")
+    painter.end()
+    return QIcon(pixmap)
+
+
+# ---------------------------------------------------------------------------
+# main()
+# ---------------------------------------------------------------------------
+
+def main() -> int:
+    setup_logger()
+    logger.info("=" * 50)
+    logger.info("LingvoOS starting...")
+
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+
+    app = QApplication(sys.argv)
+    app.setApplicationName("LingvoOS")
+    app.setQuitOnLastWindowClosed(False)
+
+    # --- Компоненты ---
+    app_settings = AppSettings.load()
+    popup        = TranslationPopup()
+    popup.apply_theme(app_settings.theme)
+    translator   = Translator(api_key=settings.deepl_api_key)
+    phonetics    = Phonetics()
+    tts          = TTS(voice=app_settings.tts_voice)
+    mixer_ok     = init_pygame_mixer()
+    history      = TranslationHistory(max_size=10)
+
+    executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="pipeline")
+
+    capture_bridge  = CaptureBridge()
+    pipeline_bridge = PipelineBridge()
+    tts_bridge      = TtsBridge()
+    audio_bridge    = AudioReadyBridge()
+    ipa_bridge      = IpaBridge()
+
+    _current_gen: list[int] = [0]
+
+    # --- Системный трей ---
+    tray = QSystemTrayIcon(_create_tray_icon(), app)
+    tray.setToolTip("LingvoOS — Ctrl+Shift+Q")
+
+    tray_menu = QMenu()
+
+    title_act = tray_menu.addAction("LingvoOS")
+    title_act.setEnabled(False)
+    tray_menu.addSeparator()
+
+    # ── Подменю «Язык перевода» ──
+    lang_menu  = tray_menu.addMenu("Язык перевода")
+    lang_group = QActionGroup(lang_menu)
+    lang_group.setExclusive(True)
+    for code, label in LANGUAGES:
+        act = lang_menu.addAction(label)
+        act.setCheckable(True)
+        act.setChecked(code == app_settings.target_lang)
+        act.setData(code)
+        lang_group.addAction(act)
+
+    def on_lang_changed(action) -> None:
+        app_settings.target_lang = action.data()
+        app_settings.save()
+        logger.info(f"Язык перевода: {app_settings.target_lang}")
+
+    lang_group.triggered.connect(on_lang_changed)
+
+    # ── Подменю «Голос английского» ──
+    voice_menu  = tray_menu.addMenu("Голос английского")
+    voice_group = QActionGroup(voice_menu)
+    voice_group.setExclusive(True)
+    for voice_id, voice_label in TTS_VOICES:
+        act = voice_menu.addAction(voice_label)
+        act.setCheckable(True)
+        act.setChecked(voice_id == app_settings.tts_voice)
+        act.setData(voice_id)
+        voice_group.addAction(act)
+
+    def on_voice_changed(action) -> None:
+        app_settings.tts_voice = action.data()
+        tts.voice = action.data()   # меняем голос «на ходу»
+        app_settings.save()
+        logger.info(f"Голос TTS: {app_settings.tts_voice}")
+
+    voice_group.triggered.connect(on_voice_changed)
+
+    # ── Тема ──
+    theme_menu  = tray_menu.addMenu("Тема")
+    theme_group = QActionGroup(theme_menu)
+    theme_group.setExclusive(True)
+    for theme_id, theme_label in THEMES:
+        act = theme_menu.addAction(theme_label)
+        act.setCheckable(True)
+        act.setChecked(theme_id == app_settings.theme)
+        act.setData(theme_id)
+        theme_group.addAction(act)
+
+    def on_theme_changed(action) -> None:
+        app_settings.theme = action.data()
+        app_settings.save()
+        popup.apply_theme(app_settings.theme)
+        logger.info(f"Тема: {app_settings.theme}")
+
+    theme_group.triggered.connect(on_theme_changed)
+
+    tray_menu.addSeparator()
+
+    # ── Автозапуск ──
+    autostart_act = tray_menu.addAction("Запуск при старте Windows")
+    autostart_act.setCheckable(True)
+    autostart_act.setChecked(is_autostart_enabled())
+    autostart_act.triggered.connect(lambda checked: set_autostart(checked))
+
+    tray_menu.addSeparator()
+
+    # ── История ──
+    history_menu = tray_menu.addMenu("История")
+    _empty_act = history_menu.addAction("(пусто)")
+    _empty_act.setEnabled(False)
+
+    tray_menu.addSeparator()
+
+    def show_about() -> None:
+        from PyQt6.QtWidgets import QMessageBox
+        msg = QMessageBox()
+        msg.setWindowTitle("О LingvoOS")
+        msg.setTextFormat(Qt.TextFormat.RichText)
+        msg.setText(
+            "<b>LingvoOS</b> — переводчик с озвучкой<br><br>"
+            "Скопируй текст → <b>Ctrl+Shift+Q</b> → перевод<br><br>"
+            "Перевод: DeepL API<br>"
+            "Озвучка: Microsoft Edge TTS<br>"
+            "Транскрипция: eSpeak-NG<br><br>"
+            "© 2026"
+        )
+        msg.exec()
+
+    tray_menu.addAction("О программе").triggered.connect(show_about)
+    tray_menu.addSeparator()
+    tray_menu.addAction("Выход").triggered.connect(app.quit)
+
+    tray.setContextMenu(tray_menu)
+    tray.show()
+
+    # Уведомление при первом запуске (через 1.5 с после старта)
+    QTimer.singleShot(1500, lambda: tray.showMessage(
+        "LingvoOS готов",
+        "Скопируй текст → Ctrl+Shift+Q → перевод",
+        QSystemTrayIcon.MessageIcon.Information,
+        3000,
+    ))
+
+    # --- Обновление подменю истории ---
+    def _rebuild_history_menu() -> None:
+        history_menu.clear()
+        entries = history.entries
+        if not entries:
+            act = history_menu.addAction("(пусто)")
+            act.setEnabled(False)
+            return
+        for entry in entries:
+            orig_p  = entry.original[:22]   + "…" if len(entry.original)   > 22 else entry.original
+            trans_p = entry.translated[:22] + "…" if len(entry.translated) > 22 else entry.translated
+            act = history_menu.addAction(f"{orig_p}  →  {trans_p}")
+            act.triggered.connect(
+                lambda checked, e=entry: popup.show_translation(e.original, e.translated)
+            )
+
+    # --- Слоты ---
+
+    def on_result(result: PipelineResult) -> None:
+        trans = result.translation
+        popup.show_translation(
+            original=result.display_original,
+            translated=trans.translated_text,
+            ipa=result.ipa,
+        )
+        if not trans.is_error:
+            history.add(trans.source_text, trans.translated_text)
+            _rebuild_history_menu()
+
+    def on_src_audio_ready(audio_path: Path, label: str) -> None:
+        if not mixer_ok:
+            return
+        def play_src() -> None:
+            def _task() -> None:
+                if tts.play(audio_path):
+                    tts_bridge.play_src_done.emit()
+            executor.submit(_task)
+        popup.set_src_callback(play_src)
+        popup.show_src_button(label)
+
+    def on_tgt_audio_ready(audio_path: Path, label: str) -> None:
+        if not mixer_ok:
+            return
+        def play_tgt() -> None:
+            def _task() -> None:
+                if tts.play(audio_path):
+                    tts_bridge.play_tgt_done.emit()
+            executor.submit(_task)
+        popup.set_tgt_callback(play_tgt)
+        popup.show_tgt_button(label)
+
+    def on_src_done() -> None:
+        popup.enable_src_button()
+
+    def on_tgt_done() -> None:
+        popup.enable_tgt_button()
+
+    _TRANSLATE_MAX = 1500   # символов — больше DeepL отвечает слишком долго для popup
+
+    def on_captured(text: str) -> None:
+        _current_gen[0] += 1
+        gen = _current_gen[0]
+        tts.stop()   # новый запрос — прерываем воспроизведение предыдущего перевода
+
+        loading_word = LOADING_WORDS.get(app_settings.target_lang, "translating")
+        popup.start_loading(text, loading_word=loading_word)
+
+        # Обрезаем на границе предложения, чтобы DeepL ответил быстро
+        if len(text) > _TRANSLATE_MAX:
+            cut = max(
+                text.rfind(". ", 0, _TRANSLATE_MAX),
+                text.rfind("! ", 0, _TRANSLATE_MAX),
+                text.rfind("? ", 0, _TRANSLATE_MAX),
+                text.rfind("\n",  0, _TRANSLATE_MAX),
+            )
+            translate_text = text[: cut + 1] if cut > _TRANSLATE_MAX // 2 else text[:_TRANSLATE_MAX]
+        else:
+            translate_text = text
+
+        def pipeline_task() -> None:
+            try:
+                # ── Фаза 1: только перевод → показываем popup немедленно ──
+                translation = translator.translate(translate_text, target_lang=app_settings.target_lang)
+
+                if gen == _current_gen[0]:
+                    pipeline_bridge.result_ready.emit(
+                        PipelineResult(translation=translation, ipa="",
+                                       audio_path_src=None, audio_path_tgt=None,
+                                       display_original=text)
+                    )
+
+                if translation.is_error:
+                    return
+
+                # ── Фаза 2: IPA (eSpeak — медленный subprocess) ──
+                if len(translate_text) <= 200 and gen == _current_gen[0]:
+                    ipa = phonetics.transcribe(translate_text)
+                    if ipa and gen == _current_gen[0]:
+                        ipa_bridge.ipa_ready.emit(ipa)
+
+                # ── Фаза 3: TTS в фоне — кнопки появятся по готовности ──
+                detected_src = translation.source_lang.upper()
+                if detected_src.startswith("EN"):
+                    src_voice = tts.voice
+                else:
+                    src_voice = SRC_VOICES.get(detected_src, tts.voice)
+                logger.debug(f"Detected src lang: {detected_src!r}, voice: {src_voice!r}")
+
+                audio_path_src = tts.synthesize(translate_text, voice=src_voice)
+                logger.debug(f"TTS src: {audio_path_src}")
+                if audio_path_src and gen == _current_gen[0]:
+                    src_label = f"▶ {detected_src.split('-')[0]}"
+                    audio_bridge.src_ready.emit(audio_path_src, src_label)
+
+                tgt_lang = app_settings.target_lang
+                tgt_voice = LANG_VOICES.get(tgt_lang)
+                logger.debug(f"TTS tgt voice for {tgt_lang!r}: {tgt_voice!r}")
+                if tgt_voice:
+                    audio_path_tgt = tts.synthesize(
+                        translation.translated_text, voice=tgt_voice
+                    )
+                    logger.debug(f"TTS tgt: {audio_path_tgt}")
+                    if audio_path_tgt and gen == _current_gen[0]:
+                        audio_bridge.tgt_ready.emit(audio_path_tgt, f"▶ {tgt_lang}")
+
+            except Exception as exc:
+                logger.exception(f"pipeline_task crashed: {exc}")
+
+        executor.submit(pipeline_task)
+
+    # --- Связываем сигналы и слоты ---
+    capture_bridge.text_captured.connect(on_captured)
+    popup.closed.connect(tts.stop)   # × закрыл попап → останавливаем озвучку
+    pipeline_bridge.result_ready.connect(on_result)
+    ipa_bridge.ipa_ready.connect(popup.set_ipa)
+    audio_bridge.src_ready.connect(on_src_audio_ready)
+    audio_bridge.tgt_ready.connect(on_tgt_audio_ready)
+    tts_bridge.play_src_done.connect(on_src_done)
+    tts_bridge.play_tgt_done.connect(on_tgt_done)
+
+    # --- Захват хоткея ---
+    capture = CaptureService(hotkey=settings.hotkey)
+    capture.on_capture(capture_bridge.text_captured.emit)
+    capture.start()
+
+    def on_quit() -> None:
+        logger.info("Shutting down...")
+        capture.stop()
+        tts.stop()   # прерывает play()-цикл в потоке → поток завершается → процесс выходит
+        executor.shutdown(wait=False, cancel_futures=True)
+
+    app.aboutToQuit.connect(on_quit)
+
+    logger.info(f"Listening for hotkey: {settings.hotkey}")
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

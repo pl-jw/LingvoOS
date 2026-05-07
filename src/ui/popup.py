@@ -1,0 +1,498 @@
+"""
+Popup-окно с переводом, IPA-транскрипцией и кнопками озвучки.
+
+ОБУЧЕНИЕ:
+- WA_TranslucentBackground — делает фон окна прозрачным; скруглённые углы видны.
+- paintEvent — рисуем фон вручную через QPainter; цвет берём из self._bg,
+  чтобы он обновлялся при смене темы.
+- Темы реализованы через _THEMES (dict) + _apply_styles(): каждый setStyleSheet()
+  вызывается заново при apply_theme(). QColor для paintEvent, строки-hex для CSS.
+- self._separators хранит ссылки на QFrame-разделители, чтобы обновить их стили.
+- adjustSize() — пересчитывает размер окна под содержимое.
+"""
+from typing import Callable, Optional
+
+from PyQt6.QtWidgets import (
+    QWidget, QVBoxLayout, QHBoxLayout,
+    QLabel, QPushButton, QFrame, QApplication, QScrollArea, QScrollBar,
+)
+from PyQt6.QtCore import Qt, QTimer, QPoint, pyqtSignal
+from PyQt6.QtGui import QColor, QFont, QPainter, QBrush, QCursor
+from loguru import logger
+
+
+_DOTS = ["", "·", "··", "···"]
+
+# Catppuccin Mocha (dark) и Catppuccin Latte (light)
+_THEMES: dict[str, dict] = {
+    "dark": {
+        "bg":      QColor("#1E1E2E"),
+        "surface": "#313244",
+        "text":    "#CDD6F4",
+        "subtext": "#585B70",
+        "blue":    "#89B4FA",
+        "red":     "#F38BA8",
+        "hover":   "#45475A",
+        "pressed": "#585B70",
+    },
+    "light": {
+        "bg":      QColor("#EFF1F5"),
+        "surface": "#CCD0DA",
+        "text":    "#4C4F69",
+        "subtext": "#6C6F85",
+        "blue":    "#1E66F5",
+        "red":     "#D20F39",
+        "hover":   "#BCC0CC",
+        "pressed": "#ACB0BE",
+    },
+}
+
+
+class TranslationPopup(QWidget):
+    """Маленькое окно с переводом, IPA и кнопками озвучки оригинала и перевода.
+
+    Сигналы:
+        closed — пользователь нажал × (до hide). Используется для остановки TTS.
+
+    Жизненный цикл в рамках одного запроса:
+        start_loading(original)         ← сразу при нажатии хоткея
+        show_translation(o, t, ipa)     ← когда pipeline завершился
+        show_src_button("▶ EN")         ← TTS оригинала готов
+        show_tgt_button("▶ RU")         ← TTS перевода готов
+        enable_src_button()             ← воспроизведение оригинала закончилось
+        enable_tgt_button()             ← воспроизведение перевода закончилось
+
+    Структура UI:
+        ┌────────────────────────[×]─┐
+        │ [Оригинальный текст]       │
+        │────────────────────────────│
+        │ [Перевод / анимация]       │
+        │────────────────────────────│
+        │ /IPA/     [▶ EN]  [▶ RU]  │
+        └────────────────────────────┘
+    """
+
+    closed = pyqtSignal()   # эмитируется при нажатии ×
+
+    def __init__(self) -> None:
+        super().__init__()
+
+        self.setWindowFlags(
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.Tool
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setMinimumSize(380, 150)
+
+        self._play_src_callback: Optional[Callable[[], None]] = None
+        self._play_tgt_callback: Optional[Callable[[], None]] = None
+        self._src_label: str = "▶ EN"
+        self._tgt_label: str = "▶ RU"
+
+        self._bg: QColor = _THEMES["dark"]["bg"]  # используется в paintEvent
+        self._separators: list[QFrame] = []        # для обновления стилей при смене темы
+
+        self._user_resized = False   # True если пользователь вручную изменил размер
+
+        # Состояние drag / resize
+        self._resize_dir:          str            = ""
+        self._resize_start_global: Optional[QPoint] = None
+        self._resize_start_geo                    = None
+        self._drag_start_global:   Optional[QPoint] = None
+        self._drag_start_pos:      Optional[QPoint] = None
+        self.setMouseTracking(True)
+
+        self._loading_timer = QTimer(self)
+        self._loading_timer.setInterval(350)
+        self._loading_timer.timeout.connect(self._tick_loading)
+        self._loading_step = 0
+        self._loading_word = "переводим"  # переопределяется в start_loading()
+
+        self._build_ui()
+        self._apply_styles(_THEMES["dark"])
+        logger.info("TranslationPopup created")
+
+    # ------------------------------------------------------------------
+    # Отрисовка фона
+    # ------------------------------------------------------------------
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setBrush(QBrush(self._bg))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.drawRoundedRect(self.rect(), 12, 12)
+
+    # ------------------------------------------------------------------
+    # Изменение размера и перетаскивание — чисто Qt, без nativeEvent
+    # ------------------------------------------------------------------
+
+    _RESIZE_BORDER = 8
+    _CURSOR_MAP = {
+        'nw': Qt.CursorShape.SizeFDiagCursor,
+        'ne': Qt.CursorShape.SizeBDiagCursor,
+        'sw': Qt.CursorShape.SizeBDiagCursor,
+        'se': Qt.CursorShape.SizeFDiagCursor,
+        'n':  Qt.CursorShape.SizeVerCursor,
+        's':  Qt.CursorShape.SizeVerCursor,
+        'e':  Qt.CursorShape.SizeHorCursor,
+        'w':  Qt.CursorShape.SizeHorCursor,
+        '':   Qt.CursorShape.ArrowCursor,
+    }
+
+    def _get_resize_dir(self, pos: QPoint) -> str:
+        m = self._RESIZE_BORDER
+        x, y = pos.x(), pos.y()
+        w, h = self.width(), self.height()
+        on_l = x <= m;    on_r = x >= w - m
+        on_t = y <= m;    on_b = y >= h - m
+        if on_t and on_l: return 'nw'
+        if on_t and on_r: return 'ne'
+        if on_b and on_l: return 'sw'
+        if on_b and on_r: return 'se'
+        if on_l: return 'w'
+        if on_r: return 'e'
+        if on_t: return 'n'
+        if on_b: return 's'
+        return ''
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() != Qt.MouseButton.LeftButton:
+            return super().mousePressEvent(event)
+        pos = event.position().toPoint()
+        self._resize_dir = self._get_resize_dir(pos)
+        if self._resize_dir:
+            self._resize_start_global = event.globalPosition().toPoint()
+            self._resize_start_geo = self.geometry()
+        else:
+            self._drag_start_global = event.globalPosition().toPoint()
+            self._drag_start_pos = self.pos()
+        event.accept()
+
+    def mouseMoveEvent(self, event) -> None:
+        pos = event.position().toPoint()
+        if not event.buttons():
+            self.setCursor(
+                self._CURSOR_MAP.get(self._get_resize_dir(pos),
+                                     Qt.CursorShape.ArrowCursor)
+            )
+            return
+        if event.buttons() & Qt.MouseButton.LeftButton:
+            gp = event.globalPosition().toPoint()
+            if self._resize_dir and self._resize_start_global is not None:
+                self._do_resize(gp)
+            elif self._drag_start_global is not None:
+                delta = gp - self._drag_start_global
+                self.move(self._drag_start_pos + delta)
+        event.accept()
+
+    def mouseReleaseEvent(self, event) -> None:
+        self._resize_dir = ""
+        self._resize_start_global = None
+        self._resize_start_geo = None
+        self._drag_start_global = None
+        event.accept()
+
+    def _do_resize(self, gp: QPoint) -> None:
+        dx = gp.x() - self._resize_start_global.x()
+        dy = gp.y() - self._resize_start_global.y()
+        geo = self._resize_start_geo
+        nx, ny = geo.x(), geo.y()
+        nw, nh = geo.width(), geo.height()
+        min_w, min_h = self.minimumWidth(), self.minimumHeight()
+
+        if 'e' in self._resize_dir:
+            nw = max(min_w, geo.width() + dx)
+        if 's' in self._resize_dir:
+            nh = max(min_h, geo.height() + dy)
+        if 'w' in self._resize_dir:
+            nw = max(min_w, geo.width() - dx)
+            nx = geo.right() + 1 - nw
+        if 'n' in self._resize_dir:
+            nh = max(min_h, geo.height() - dy)
+            ny = geo.bottom() + 1 - nh
+
+        self._user_resized = True
+        self.setGeometry(nx, ny, nw, nh)
+        self._update_scroll_max_height()
+
+    def _update_scroll_max_height(self) -> None:
+        """Растягивает scroll area, заполняя пространство между верхней и нижней строками."""
+        top_h    = self._label_original.sizeHint().height()
+        bottom_h = max(self._label_ipa.sizeHint().height(), 28)
+        fixed    = 60   # поля + отступы + разделители
+        available = self.height() - top_h - bottom_h - fixed
+        self._scroll_area.setMaximumHeight(max(60, available))
+
+    # ------------------------------------------------------------------
+    # Построение UI (без стилей — стили задаются в _apply_styles)
+    # ------------------------------------------------------------------
+
+    def _build_ui(self) -> None:
+        root = QVBoxLayout(self)
+        root.setContentsMargins(16, 12, 16, 14)
+        root.setSpacing(8)
+
+        # --- Верхняя строка: оригинал + кнопка закрытия ---
+        top_row = QHBoxLayout()
+        top_row.setSpacing(6)
+
+        self._label_original = QLabel("—")
+        self._label_original.setWordWrap(True)
+        top_row.addWidget(self._label_original, stretch=1)
+
+        self._btn_close = QPushButton("×")
+        self._btn_close.setFixedSize(22, 22)
+        self._btn_close.clicked.connect(self._on_close_clicked)
+        top_row.addWidget(self._btn_close, alignment=Qt.AlignmentFlag.AlignTop)
+
+        root.addLayout(top_row)
+        root.addWidget(self._make_separator())
+
+        # --- Перевод / анимация загрузки ---
+        self._label_translated = QLabel("—")
+        self._label_translated.setWordWrap(True)
+        self._label_translated.setAlignment(
+            Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft
+        )
+        font_tr = QFont()
+        font_tr.setPointSize(15)
+        font_tr.setBold(True)
+        self._label_translated.setFont(font_tr)
+
+        self._scroll_area = QScrollArea()
+        self._scroll_area.setWidget(self._label_translated)
+        self._scroll_area.setWidgetResizable(True)
+        self._scroll_area.setMaximumHeight(250)
+        self._scroll_area.setMinimumHeight(32)
+        self._scroll_area.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self._scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        root.addWidget(self._scroll_area)
+
+        root.addWidget(self._make_separator())
+
+        # --- Нижняя строка: IPA + кнопки озвучки ---
+        bottom_row = QHBoxLayout()
+        bottom_row.setSpacing(6)
+
+        self._label_ipa = QLabel("")
+        self._label_ipa.setVisible(False)
+        bottom_row.addWidget(self._label_ipa, stretch=1)
+
+        self._btn_play_src = QPushButton("▶ EN")
+        self._btn_play_src.setFixedHeight(28)
+        self._btn_play_src.setVisible(False)
+        self._btn_play_src.clicked.connect(self._on_src_clicked)
+        bottom_row.addWidget(self._btn_play_src)
+
+        self._btn_play_tgt = QPushButton("▶ RU")
+        self._btn_play_tgt.setFixedHeight(28)
+        self._btn_play_tgt.setVisible(False)
+        self._btn_play_tgt.clicked.connect(self._on_tgt_clicked)
+        bottom_row.addWidget(self._btn_play_tgt)
+
+        root.addLayout(bottom_row)
+
+    def _on_close_clicked(self) -> None:
+        self.closed.emit()
+        self.hide()
+
+    def _make_separator(self) -> QFrame:
+        line = QFrame()
+        line.setFrameShape(QFrame.Shape.HLine)
+        self._separators.append(line)
+        return line
+
+    # ------------------------------------------------------------------
+    # Темы
+    # ------------------------------------------------------------------
+
+    def apply_theme(self, theme: str) -> None:
+        """Переключает цветовую схему. Вызывать из main.py при смене темы."""
+        colors = _THEMES.get(theme, _THEMES["dark"])
+        self._bg = colors["bg"]
+        self._apply_styles(colors)
+        self.update()  # перерисовать фон
+
+    def _apply_styles(self, c: dict) -> None:
+        """Применяет цвета темы ко всем виджетам."""
+        self._label_original.setStyleSheet(
+            f"color: {c['subtext']}; font-size: 11px; background: transparent;"
+        )
+        self._btn_close.setStyleSheet(f"""
+            QPushButton {{
+                background: transparent; color: {c['subtext']};
+                border: none; font-size: 16px; padding: 0;
+            }}
+            QPushButton:hover {{ color: {c['red']}; }}
+        """)
+        self._label_translated.setStyleSheet(
+            f"color: {c['text']}; background: transparent;"
+        )
+        self._label_ipa.setStyleSheet(
+            f"color: {c['blue']}; font-size: 11px;"
+            " font-style: italic; background: transparent;"
+        )
+        btn_style = f"""
+            QPushButton {{
+                background-color: {c['surface']};
+                color: {c['text']};
+                border: none; border-radius: 6px;
+                padding: 0 10px; font-size: 12px;
+            }}
+            QPushButton:hover    {{ background-color: {c['hover']}; }}
+            QPushButton:pressed  {{ background-color: {c['pressed']}; }}
+            QPushButton:disabled {{ color: {c['subtext']}; }}
+        """
+        self._btn_play_src.setStyleSheet(btn_style)
+        self._btn_play_tgt.setStyleSheet(btn_style)
+        sep_style = (
+            f"background: {c['surface']}; max-height: 1px; border: none;"
+        )
+        for sep in self._separators:
+            sep.setStyleSheet(sep_style)
+        self._scroll_area.setStyleSheet(
+            "QScrollArea { background: transparent; border: none; }"
+        )
+        self._scroll_area.viewport().setStyleSheet("background: transparent;")
+        self._scroll_area.verticalScrollBar().setStyleSheet(f"""
+            QScrollBar:vertical {{
+                background: transparent; width: 6px; margin: 0;
+            }}
+            QScrollBar::handle:vertical {{
+                background: {c['surface']}; border-radius: 3px; min-height: 20px;
+            }}
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
+                height: 0;
+            }}
+        """)
+
+    # ------------------------------------------------------------------
+    # Анимация загрузки
+    # ------------------------------------------------------------------
+
+    def _tick_loading(self) -> None:
+        self._loading_step = (self._loading_step + 1) % len(_DOTS)
+        self._label_translated.setText(self._loading_word + _DOTS[self._loading_step])
+
+    # ------------------------------------------------------------------
+    # Публичный API
+    # ------------------------------------------------------------------
+
+    def start_loading(self, original: str, loading_word: str = "переводим") -> None:
+        """Показывает popup сразу с анимацией загрузки. Вызывать при нажатии хоткея."""
+        self._user_resized = False   # новый запрос — сбрасываем ручной resize
+        self._loading_word = loading_word
+        preview = original if len(original) <= 120 else original[:117] + "…"
+        self._label_original.setText(preview)
+        self._label_translated.setText(loading_word)
+        self._label_ipa.setVisible(False)
+        self._btn_play_src.setVisible(False)
+        self._btn_play_tgt.setVisible(False)
+
+        self._loading_step = 0
+        self._loading_timer.start()
+
+        self._position_near_cursor()
+        self.adjustSize()
+        self.show()
+        self.raise_()
+
+    def show_translation(
+        self,
+        original: str,
+        translated: str,
+        ipa: str = "",
+    ) -> None:
+        """Показывает готовый перевод, останавливает анимацию."""
+        self._loading_timer.stop()
+
+        preview = original if len(original) <= 120 else original[:117] + "…"
+        self._label_original.setText(preview)
+        self._label_translated.setText(translated)
+
+        if ipa:
+            self._label_ipa.setText(ipa)
+            self._label_ipa.setVisible(True)
+        else:
+            self._label_ipa.setVisible(False)
+
+        self._btn_play_src.setVisible(False)
+        self._btn_play_tgt.setVisible(False)
+        self._scroll_area.verticalScrollBar().setValue(0)
+
+        if not self._user_resized:
+            self.adjustSize()
+        self.show()
+        self.raise_()
+
+    def set_src_callback(self, callback: Callable[[], None]) -> None:
+        self._play_src_callback = callback
+
+    def set_tgt_callback(self, callback: Callable[[], None]) -> None:
+        self._play_tgt_callback = callback
+
+    def show_src_button(self, label: str = "▶ EN") -> None:
+        self._src_label = label
+        self._btn_play_src.setText(label)
+        self._btn_play_src.setEnabled(True)
+        self._btn_play_src.setVisible(True)
+
+    def show_tgt_button(self, label: str = "▶ RU") -> None:
+        self._tgt_label = label
+        self._btn_play_tgt.setText(label)
+        self._btn_play_tgt.setEnabled(True)
+        self._btn_play_tgt.setVisible(True)
+
+    def set_ipa(self, ipa: str) -> None:
+        """Обновляет IPA-транскрипцию после того, как уже показан перевод."""
+        if ipa:
+            self._label_ipa.setText(ipa)
+            self._label_ipa.setVisible(True)
+
+    def show_play_buttons(self, src_label: str = "▶ EN", tgt_label: str = "▶ RU") -> None:
+        self.show_src_button(src_label)
+        self.show_tgt_button(tgt_label)
+
+    def enable_src_button(self) -> None:
+        self._btn_play_src.setEnabled(True)
+        self._btn_play_src.setText(self._src_label)
+
+    def enable_tgt_button(self) -> None:
+        self._btn_play_tgt.setEnabled(True)
+        self._btn_play_tgt.setText(self._tgt_label)
+
+    def _on_src_clicked(self) -> None:
+        if self._play_src_callback is not None:
+            self._btn_play_src.setEnabled(False)
+            self._btn_play_src.setText("▶ …")
+            self._play_src_callback()
+
+    def _on_tgt_clicked(self) -> None:
+        if self._play_tgt_callback is not None:
+            self._btn_play_tgt.setEnabled(False)
+            self._btn_play_tgt.setText("▶ …")
+            self._play_tgt_callback()
+
+    # ------------------------------------------------------------------
+    # Позиционирование
+    # ------------------------------------------------------------------
+
+    def _position_near_cursor(self) -> None:
+        cursor = QCursor.pos()
+        screen = QApplication.screenAt(cursor) or QApplication.primaryScreen()
+        geo = screen.availableGeometry()
+
+        self.adjustSize()
+        w, h = self.width(), self.height()
+
+        x = cursor.x() + 16
+        y = cursor.y() - h - 8
+
+        x = max(geo.left(), min(x, geo.right() - w))
+        y = max(geo.top(), min(y, geo.bottom() - h))
+
+        self.move(x, y)

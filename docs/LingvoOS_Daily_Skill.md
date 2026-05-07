@@ -1,0 +1,414 @@
+# LingvoOS Daily Skill
+
+(Полный скилл хранится в Obsidian отдельно. Этот файл — копия для проекта.)
+
+---
+
+## DAY 0 — Bootstrap completed ✅
+
+**Дата:** 2026-05-05
+
+**Что сделано:**
+- [x] Создана структура проекта (`src/`, `tests/`, `docs/`, `resources/`, `logs/`)
+- [x] Настроены базовые конфиги (`pyproject.toml`, `requirements.txt`, `.gitignore`, `.env.example`)
+- [x] Создан `src/config.py` на pydantic-settings (валидация настроек из `.env`)
+- [x] Настроено логирование через loguru (консоль + файл с ротацией)
+- [x] Заглушки для всех модулей: `capture`, `translator`, `phonetics`, `tts`, `popup`
+- [x] `main.py` — точка входа, поднимает PyQt6-окно с заглушкой
+- [x] Smoke-тесты в `tests/test_smoke.py` (3 теста: config, translator, phonetics)
+- [x] Создано виртуальное окружение `venv/` и установлены зависимости
+- [x] `.env` создан копированием из `.env.example` (DeepL ключ — позже)
+
+**Что дальше (DAY 1):**
+- [x] Реализовать `CaptureService.start()` — слушать `Ctrl+Shift+Q` через `pynput`
+- [x] Получать текст из буфера обмена при срабатывании (`pyperclip.paste()`)
+- [x] Передавать текст в callback, чтобы `main.py` мог его обработать
+- [x] Тест: нажатие хоткея → появление popup с захваченным текстом
+
+**Что я узнал по Python (DAY 0):**
+- Виртуальное окружение `venv` — изолированная коробка с Python и пакетами для одного проекта
+- `requirements.txt` — список «лекарств с дозировкой» (имя пакета и минимальная версия)
+- `__init__.py` — маркер «эта папка — пакет, можно импортировать»
+- `if __name__ == "__main__"` — «выполни этот блок только если файл запущен напрямую, а не импортирован»
+- Type hints (`text: str`, `-> int`) — подсказки IDE и линтерам, в рантайме не проверяются
+- `@dataclass` — автоматически генерирует `__init__`, `__repr__`, `__eq__` из полей
+- `async/await` — функция, которую можно «поставить на паузу» на время ожидания I/O
+- pydantic — валидация: если в `.env` тип не подходит, упадёт сразу с понятной ошибкой
+
+> Подробный разбор: `docs/learning_notes/day_0_python_basics.md`
+
+---
+
+## DAY 1 — Hotkey + Clipboard capture ✅
+
+**Дата:** 2026-05-05
+
+**Что сделано:**
+- [x] `src/core/capture.py` — реальная реализация на `pynput.GlobalHotKeys`
+  - конвертер хоткея `"ctrl+shift+q"` → формат pynput `"<ctrl>+<shift>+q"`
+  - чтение буфера через `pyperclip.paste()` с защитой от ошибок
+  - игнорирование пустого/whitespace-only буфера
+- [x] `main.py` обновлён:
+  - `CaptureBridge(QObject)` с `pyqtSignal(str)` — мост между потоком pynput и Qt
+  - `app.setQuitOnLastWindowClosed(False)` — приложение живёт без видимого окна
+  - `signal.SIGINT` → `SIG_DFL` для корректного Ctrl+C из терминала
+  - `app.aboutToQuit.connect(capture.stop)` — корректная остановка слушателя
+- [x] `tests/test_capture.py` — 10 тестов:
+  - 4 теста на `_format_hotkey` (базовый, F-клавиши, регистр, пробелы)
+  - 6 тестов на `CaptureService` (инициализация, callback, пустой буфер, whitespace, ошибки буфера, отсутствие callback)
+  - все используют `monkeypatch` — без реальной клавиатуры/буфера
+- [x] **Итог:** `pytest` → 13/13 passed, `python main.py` запускает слушатель и popup появляется по `Ctrl+Shift+Q` с захваченным текстом
+
+**Что дальше (DAY 2):**
+- [x] Реализовать `Translator.translate()` — реальный запрос к DeepL API
+- [x] Кэшировать переводы (одинаковый текст не дёргать дважды)
+- [x] Обработка ошибок: нет интернета / лимит / неверный ключ
+- [x] Подключить переводчик в `main.py`: text → translation → popup
+- [x] Тесты с замоканным DeepL-клиентом (без реальных запросов)
+
+**Что я узнал по Python (DAY 1):**
+- Поток (thread) — отдельная «дорожка» выполнения; pynput слушает клавиатуру в своём потоке
+- GUI-фреймворки требуют работать с виджетами **только из главного потока** — иначе крах
+- Qt-сигнал (`pyqtSignal`) безопасно перебрасывает вызов в главный поток (`QueuedConnection`)
+- Callback — функция, переданная в чужой код, чтобы он позвал её при событии
+- `monkeypatch` подменяет функции на время одного теста, потом возвращает оригинал
+- Патчить надо там, где импорт **используется**, а не где функция **определена**
+- `setQuitOnLastWindowClosed(False)` — приложение не умирает без видимых окон
+- `signal.SIGINT, SIG_DFL` — возвращает Ctrl+C нормальное поведение в Qt-приложении
+
+> Подробный разбор: `docs/learning_notes/day_1_threads_and_signals.md`
+
+---
+
+## DAY 2 — Real DeepL translation + cache + errors ✅
+
+**Дата:** 2026-05-05
+
+**Что сделано:**
+- [x] `src/config.py` починен: `class Config` → `model_config = SettingsConfigDict(...)`. Pydantic warning ушёл.
+- [x] `src/core/translator.py` — полная реализация:
+  - `deepl.Translator(api_key)` с ленивой инициализацией (пустой ключ → клиент `None`, не падаем)
+  - **Sync**, без async/await — DeepL SDK сам синхронный, обёртка не нужна
+  - Кэш в памяти: ключ — кортеж `(text, target_lang, source_lang)`
+  - Узкая обработка ошибок: `AuthorizationException`, `QuotaExceededException`, `DeepLException`, и `Exception` как последний рубеж
+  - Хелпер `_error_result()` для генерации `TranslationResult` с `is_error=True`
+  - Ошибки НЕ кэшируются (повторный вызов снова попробует API)
+- [x] `main.py` — фоновое выполнение перевода:
+  - `ThreadPoolExecutor(max_workers=2, thread_name_prefix="translator")`
+  - Новый мост `TranslationBridge.translation_ready = pyqtSignal(object)` — worker → главный поток
+  - На хоткей: popup сразу показывает `[переводим…]`, потом обновляется реальным переводом
+  - `executor.shutdown(cancel_futures=True)` при выходе
+- [x] `tests/test_translator.py` — 9 новых тестов:
+  - успех + поля результата
+  - кэш (повтор не идёт в API)
+  - кэш различает `target_lang`
+  - пустой ключ — graceful error
+  - 3 типа ошибок DeepL (auth / quota / generic)
+  - непредвиденная ошибка (RuntimeError)
+  - ошибки НЕ кэшируются
+- [x] **Итог:** `pytest` → **22/22 passed, 0 warnings**, живой запрос к DeepL: `"Hello, how are you doing today?"` → `"Здравствуйте, как у вас дела сегодня?"`. Кэш работает.
+
+**Что дальше (DAY 3):**
+- [x] Реализовать `Phonetics.transcribe()` — IPA через `phonemizer`/`espeak-ng`
+- [x] Реализовать `TTS.synthesize()` — озвучка через `edge-tts` (`asyncio.run` внутри sync)
+- [x] Воспроизведение через `pygame.mixer`
+- [x] Кэш аудио на диск (`resources/audio_cache/{sha256[:16]}.mp3`)
+- [x] Подключить в `main.py`: перевод → IPA → TTS → popup + кнопка «▶ Играть»
+- [x] Тесты: моки `phonemizer` и `asyncio.run`
+
+**Что я узнал по Python (DAY 2):**
+- Async нужен для **многих параллельных I/O**, не для одного запроса. В десктопе с PyQt — почти никогда не нужен.
+- `ThreadPoolExecutor` из `concurrent.futures` — стандартный пул потоков, переносимый между проектами. Альтернатива Qt-нативному `QThreadPool`.
+- `pyqtSignal.emit()` из любого потока безопасен — Qt сам перебрасывает в главный через `QueuedConnection`.
+- Простой кэш — `dict` с кортежем-ключом. Ошибки не кэшируем. LRU/диск — потом, когда будет нужно.
+- Порядок `except`: **сначала узкие, потом широкие**. Иначе общая ветка перехватит частное.
+- `logger.exception()` пишет stack trace — для последнего рубежа `except Exception`.
+- `pydantic-settings v2`: `model_config = SettingsConfigDict(...)` вместо `class Config`. Меньше магии, явная типизация.
+- Архитектура: `CaptureService` не знает про переводы, `Translator` не знает про Qt — главный модуль (`main.py`) их склеивает.
+
+> Подробный разбор: `docs/learning_notes/day_2_threads_caching_errors.md`
+
+---
+
+## DAY 3 — IPA transcription + TTS + audio playback ✅
+
+**Дата:** 2026-05-06
+
+**Что сделано:**
+- [x] `winget install eSpeak-NG.eSpeak-NG` — системная DLL установлена в `C:\Program Files\eSpeak NG\`
+- [x] `src/core/phonetics.py` — реализация:
+  - автообнаружение `libespeak-ng.dll` на Windows через список стандартных путей
+  - `EspeakBackend.set_library(dll_path)` — передаём путь к DLL явно
+  - graceful degradation: если espeak недоступен — возвращает `""`, не падает
+  - отложенный `from phonemizer import phonemize` внутри функции (избегаем ошибок при импорте)
+  - ограничение: транскрибируем тексты ≤ 200 символов (длинные абзацы бессмысленно)
+- [x] `src/core/tts.py` — реализация:
+  - `asyncio.run(_synthesize_async(...))` — async `edge-tts` скрыт за sync-методом
+  - имя файла кэша = `sha256(voice + "|" + text)[:16].mp3` — детерминированно, без коллизий
+  - кэш на диск: повторный синтез не тратит сеть
+  - `pygame.mixer` для воспроизведения MP3
+  - `init_pygame_mixer()` — инициализация один раз при старте приложения
+- [x] `src/ui/popup.py` — обновлён (минимальный DAY 3 UI):
+  - поле IPA под переводом (скрыто если пусто)
+  - кнопка `▶ Играть` (скрыта до готовности аудио, блокируется во время воспроизведения)
+  - 3 состояния кнопки: скрыта / активна / заблокирована
+- [x] `main.py` — единый `pipeline_task` в worker: translate → IPA → TTS → emit
+  - `PipelineResult` — контейнер для передачи всех результатов одним сигналом
+  - кнопка «Играть» → отдельный worker → `tts_bridge.play_done` → разблокировка
+- [x] `tests/test_phonetics.py` — 6 тестов:
+  - espeak доступен/недоступен, пустой текст, whitespace, ошибка phonemize, strip слэшей
+  - патчим `"phonemizer.phonemize"` (не модульный атрибут — отложенный импорт)
+- [x] `tests/test_tts.py` — 8 тестов:
+  - детерминированность кэш-ключа, различие текста/голоса, расширение .mp3
+  - кэш-хит без asyncio.run, кэш-мисс с asyncio.run, ошибка → None, пустой текст
+- [x] **Баг-фикс: хоткей не срабатывал на русской раскладке**
+  - `GlobalHotKeys` сравнивает клавиши по СИМВОЛУ (`'q'`), на русской раскладке Q-клавиша даёт `'й'` — совпадения нет
+  - Решение: заменили `GlobalHotKeys` на raw `Listener` + ручная проверка по **VK-коду** (81 = физическая Q-клавиша, не зависит от раскладки)
+  - Новая функция `_parse_hotkey()` вместо `_format_hotkey()`, атрибут `_spec` вместо `hotkey`
+- [x] **Итог:** `pytest` → **40/40 passed**, живой тест пройден ✓
+
+**Что дальше (DAY 4):**
+- [x] Нормальный UI popup: стили, правильные шрифты, позиционирование возле курсора
+- [x] Системный трей: иконка + меню «Выход» (чтобы не только Ctrl+C в терминале)
+- [ ] Настройки через системный трей: голос TTS, хоткей
+- [x] Анимация загрузки («переводим…») вместо статичного текста
+- [x] Тест: popup корректно обновляется при быстрых повторных нажатиях
+
+---
+
+## DAY 4 — UI polish + system tray + generation counter ✅
+
+**Дата:** 2026-05-06
+
+**Что сделано:**
+- [x] `src/ui/popup.py` — полный рефакторинг UI:
+  - Тёмная тема Catppuccin Mocha (`#1E1E2E` фон, `#CDD6F4` текст, `#89B4FA` IPA)
+  - `WA_TranslucentBackground` + `paintEvent` → скруглённые углы (12px), без системной рамки
+  - Позиционирование возле курсора: `QCursor.pos()` + `QApplication.screenAt()` + clamp к границам экрана
+  - Кнопка `×` (закрыть) в верхнем правом углу
+  - Анимация загрузки: `QTimer` 350ms циклит `["переводим", "переводим·", "переводим··", "переводим···"]`
+  - Новый метод `start_loading(original)` — показывает popup сразу при нажатии хоткея
+- [x] `main.py` — системный трей + генерационный счётчик:
+  - `QSystemTrayIcon` с программно нарисованной иконкой (QPainter, синий круг + «L»)
+  - Меню трея: «LingvoOS» (заголовок) + «Выход» → `app.quit`
+  - Генерационный счётчик `_current_gen` (list[int] для мутации внутри вложенной функции):
+    каждый новый запрос увеличивает счётчик; worker проверяет `gen == _current_gen[0]`
+    перед `emit` — устаревшие результаты молча отбрасываются
+- [x] `tests/test_popup.py` — 16 новых тестов:
+  - Начальное состояние (hidden, кнопки скрыты)
+  - `start_loading`: popup видим, таймер активен, текст установлен, длинный текст обрезан
+  - `show_translation`: таймер остановлен, контент обновлён, IPA видима/скрыта
+  - `show_play_button` / `enable_play_button`
+  - Генерационный счётчик: старый результат не применяется
+  - Урок: `isVisible()` на дочернем виджете учитывает родителей → для тестов использовать `not isHidden()`
+- [x] **Итог:** `pytest` → **56/56 passed**, живой тест пройден ✓
+
+**Что дальше (DAY 5):**
+- [x] История переводов: сохранять последние N переводов, показывать по клику на трей
+- [x] Настройки в трее: голос TTS, язык перевода
+- [x] Автозапуск при старте Windows (`winreg` или `.lnk` в Startup)
+- [ ] Упаковка в `.exe` через PyInstaller
+
+**Что я узнал по Python (DAY 4):**
+- `WA_TranslucentBackground` — убирает системный фон окна; `paintEvent` рисует свой (скруглённый) вместо него.
+- `QCursor.pos()` — глобальные координаты курсора. `QApplication.screenAt(pos)` — экран, на котором находится точка. При мульти-мониторе без `screenAt` popup может появиться на неправильном экране.
+- `QTimer` в Qt — интервальный объект, живёт в главном потоке. `start()` / `stop()` / `isActive()`. Timeout-сигнал подключается как обычный слот.
+- `isVisible()` на дочернем виджете учитывает всю цепочку родителей. `isHidden()` — только флаг самого виджета. В тестах без показа родителя используем `not isHidden()`.
+- Мутация переменной в замыкании: `_current_gen: list[int] = [0]` → `_current_gen[0] += 1`. Простой list обходит ограничение `nonlocal` без вынесения в класс.
+- Программная иконка: `QPixmap` → `QPainter` → `drawEllipse` + `drawText` → `QIcon`. Не нужен внешний файл `.ico`.
+- `QSystemTrayIcon.setContextMenu(menu)` — правый клик по иконке открывает меню.
+
+> Подробный разбор: `docs/learning_notes/day_4_ui_tray.md`
+
+---
+
+## DAY 5 — История переводов + автозапуск Windows ✅
+
+**Дата:** 2026-05-06
+
+**Что сделано:**
+- [x] `src/core/history.py` — `TranslationHistory`:
+  - `deque(maxlen=10)` — автоматически вытесняет старые записи
+  - `appendleft()` — новый перевод всегда первый в списке
+  - `@dataclass(frozen=True) HistoryEntry` — неизменяемая запись, безопасна между потоками
+  - `entries` property возвращает копию (внешние изменения не ломают историю)
+- [x] `src/core/autostart.py` — автозапуск через реестр Windows:
+  - `HKEY_CURRENT_USER\...\Run` — не требует прав администратора
+  - `pythonw.exe` вместо `python.exe` — запуск без консольного окна
+  - `is_autostart_enabled()` / `set_autostart(bool)` — читаем/пишем реестр
+- [x] `main.py` — обновлён:
+  - `TranslationHistory` — пополняется после каждого успешного перевода
+  - Подменю «История» в трее: последние 10, клик → popup показывает запись повторно
+  - `_rebuild_history_menu()` — пересобирает подменю после каждого перевода
+  - Галочка «Запуск при старте Windows» — `setCheckable(True)` + `triggered → set_autostart`
+  - Замыкание с default argument: `lambda checked, e=entry: ...` — фиксирует текущий `entry` в цикле
+- [x] `tests/test_history.py` — 7 тестов: пустая история, добавление, порядок, maxlen, копия, clear, дубликаты
+- [x] `tests/test_autostart.py` — 5 тестов с `patch.object(autostart_module.winreg, ...)`:
+  - is_enabled: True когда значение есть, False при OSError на OpenKey или QueryValueEx
+  - set_autostart(True): вызывает SetValueEx с именем «LingvoOS» и путём к main.py
+  - set_autostart(False): вызывает DeleteValue, не падает если значения не было
+- [x] **Итог:** `pytest` → **69/69 passed, 0 warnings**, живой тест пройден ✓
+
+**Что дальше (DAY 6):**
+- [ ] Упаковка в `.exe` через PyInstaller (одна папка + все зависимости)
+- [ ] Настройки: выбор языка перевода и голоса TTS через меню трея
+- [ ] Уведомление в трее при первом переводе («LingvoOS работает, нажми Ctrl+Shift+Q»)
+
+**Что я узнал по Python (DAY 5):**
+- `deque(maxlen=N)` — очередь с автовытеснением. `appendleft()` добавляет в начало за O(1). Быстрее `list.insert(0, x)`.
+- `@dataclass(frozen=True)` — запрещает изменение полей после создания (`__setattr__` бросает `FrozenInstanceError`). Можно класть в `set`, использовать как ключ dict.
+- `winreg` — стандартный модуль Python для реестра Windows. Только Windows, прав администратора не требует для `HKCU`.
+- `setCheckable(True)` у `QAction` — действие превращается в переключатель с галочкой. `setChecked(bool)` — начальное состояние. `triggered` передаёт `bool` (новое состояние).
+- Замыкание в цикле: `lambda x: f(entry)` — все лямбды замкнуты на одну переменную `entry` (последнее значение). Фикс: `lambda x, e=entry: f(e)` — default argument захватывает текущее значение.
+- `patch.object(module, "attr")` vs `patch("dotted.path")` — `patch.object` надёжнее когда модуль уже импортирован; путь не зависит от псевдонимов импорта.
+
+> Подробный разбор: `docs/learning_notes/day_5_history_autostart.md`
+
+---
+
+## DAY 6 — Настройки языка и голоса + уведомление при запуске ✅
+
+**Дата:** 2026-05-06
+
+**Что сделано:**
+- [x] `src/core/app_settings.py` — рантайм-настройки с JSON-персистентностью:
+  - `@dataclass` + `json.dumps/loads` + `dataclasses.asdict()` — сохранение в `%APPDATA%\LingvoOS\settings.json`
+  - `AppSettings.load()` — читает файл, при ошибке возвращает умолчания; игнорирует неизвестные ключи и не-строковые значения
+  - `AppSettings.save()` — создаёт папку если нет (`mkdir(parents=True, exist_ok=True)`), пишет JSON
+  - Каталоги `LANGUAGES` и `TTS_VOICES` — пары `(code, label)` для меню
+- [x] `main.py` — настройки в трее:
+  - **«Язык перевода»**: `QActionGroup(exclusive=True)` — встроенное radio-поведение для QAction
+  - **«Голос TTS»**: аналогично, при выборе `tts.voice = new_voice` — меняется «на ходу»
+  - `app_settings.target_lang` передаётся в `translator.translate()` в рантайме — без перезапуска
+  - `QTimer.singleShot(1500, ...)` — balloon-уведомление через 1.5 с после старта
+  - `tray.showMessage(title, text, icon, duration_ms)` — системное уведомление Windows
+- [x] `tests/test_app_settings.py` — 8 тестов:
+  - `autouse` фикстура патчит `_settings_path` → `tmp_path` для всего файла
+  - Умолчания при отсутствии файла, сохранение и загрузка, лишние ключи, неверный JSON, неверные типы
+  - Создание файла, валидный JSON, автосоздание вложенных директорий
+- [x] **Итог:** `pytest` → **77/77 passed**, живой тест пройден ✓
+
+**Что дальше (DAY 7):**
+- [x] Упаковка в `.exe` через PyInstaller
+- [x] Иконка `.ico` для exe-файла
+- [x] Экран «О программе» в меню трея
+- [x] Скролл в popup: `QScrollArea` (maxHeight=250px) вокруг перевода — окно больше не растягивается
+- [x] TTS для длинных текстов: лимит поднят 300 → 2000 симв.
+
+**Что я узнал по Python (DAY 6):**
+- `dataclasses.asdict(obj)` — рекурсивно превращает `@dataclass` в dict. Нужен для `json.dumps`, потому что JSON не умеет сериализовать dataclass напрямую.
+- `QActionGroup(parent)` с `setExclusive(True)` — группа действий с radio-поведением: при выборе одного остальные автоматически снимаются. Не нужно писать логику снятия вручную.
+- `QActionGroup.triggered` — сигнал, который приходит с самим `QAction` как аргументом. `action.data()` хранит любое значение (у нас — код языка или voice_id).
+- `QTimer.singleShot(msec, callback)` — запустить функцию один раз через N мс. Статический метод, не нужно создавать объект таймера.
+- `QSystemTrayIcon.showMessage(title, msg, icon, msecs)` — balloon-уведомление из системного трея. `MessageIcon.Information` / `.Warning` / `.Critical` — иконка типа сообщения.
+- Изменение атрибута объекта в рантайме: `tts.voice = new_voice` работает немедленно, следующий вызов `tts.synthesize()` уже использует новый голос. Потокобезопасно для чтения (worker только читает `self.voice`).
+- `autouse=True` в pytest fixture — фикстура применяется ко всем тестам в файле автоматически, без явного аргумента в каждом тесте. Удобно для глобального патчинга (путей, времени, и т.д.).
+
+> Подробный разбор: `docs/learning_notes/day_6_settings_tray.md`
+
+**Что я узнал по Python (DAY 3):**
+- `asyncio.run(coro)` — запускает async из sync; создаёт и закрывает event loop. Нельзя внутри уже работающего loop.
+- Хэш как имя кэш-файла: детерминированный, уникальный, безопасный для FS. 16 hex-символов = 64 бита = практически 0 коллизий.
+- Graceful degradation: фича либо работает, либо тихо отсутствует — приложение не падает.
+- Отложенный импорт (`from x import y` внутри функции): выполняется только при вызове. При патчировании нужно патчить в исходном модуле (`phonemizer.phonemize`), не в нашем.
+- `QPushButton` — три состояния: `setVisible(False/True)` + `setEnabled(False/True)`.
+- Pipeline-сигнал: объединяем все результаты (перевод + IPA + аудио) в один dataclass, шлём одним `emit`. Это проще, чем три отдельных сигнала.
+- **VK-код (Virtual Key Code)** — физический номер клавиши в Windows: Q=81, независимо от языковой раскладки. `pynput.KeyCode.vk` всегда 81 когда нажата Q-клавиша, даже если активна русская раскладка.
+- `GlobalHotKeys` сравнивает по char-символу → ломается при не-латинских раскладках. Raw `Listener` + `key.vk` → работает везде.
+
+> Подробный разбор: `docs/learning_notes/day_3_audio_ipa.md`
+
+---
+
+## DAY 7 — Иконка + «О программе» + скролл + TTS лимит ✅
+
+**Дата:** 2026-05-07
+
+**Что сделано:**
+- [x] `tools/create_icon.py` — генератор `resources/icon.ico`:
+  - рисует логотип (синий круг + «L») через `QPixmap` + `QPainter` в 6 размерах (16, 32, 48, 64, 128, 256px)
+  - упаковывает PNG-изображения в ICO-файл через `struct.pack` (PNG-in-ICO, поддерживается с Vista)
+  - `LingvoOS.spec` обновлён: `icon='resources/icon.ico'`
+- [x] `main.py` — экран «О программе» в меню трея:
+  - `QMessageBox` с HTML-текстом (имя, хоткей, стек технологий, год)
+  - добавлен отдельный `tray_menu.addSeparator()` перед «О программе» и «Выход»
+- [x] `src/ui/popup.py` — вертикальная прокрутка перевода:
+  - `_label_translated` обёрнут в `QScrollArea` (`maxHeight=250`, `NoFrame`, горизонтальный скролл выключен)
+  - прокрутка сбрасывается в начало при каждом новом переводе (`verticalScrollBar().setValue(0)`)
+  - скроллбар стилизован под текущую тему (6px, закруглённый, цвет `surface`)
+  - viewport прозрачный — paintEvent popup рисует фон под ним
+- [x] `main.py` — TTS лимит снят (лимит перенесён в `tts.py`: 9000 симв., авточанкинг)
+- [x] **Итог:** `pytest` → **81/81 passed**, живой тест пройден ✓
+
+**DAY 7 (продолжение) — resize + drag + TTS чанкинг ✅**
+
+- [x] `src/ui/popup.py` — перетаскивание и изменение размера (чисто Qt, без nativeEvent):
+  - `_get_resize_dir()` определяет зону (8px от края): углы nw/ne/sw/se, рёбра n/s/e/w, пусто → drag
+  - `mousePressEvent` / `mouseMoveEvent` / `mouseReleaseEvent` + `_do_resize()` — полная логика
+  - `_update_scroll_max_height()` — при ресайзе пересчитывает max-height scroll area, чтобы она заполняла окно
+  - `setMouseTracking(True)` — меняет курсор при наведении на край без клика
+  - `_user_resized = True` в `_do_resize()` → `show_translation` не вызывает `adjustSize()` после ручного ресайза
+- [x] `src/core/tts.py` — чанкинг длинных текстов:
+  - `_split_into_chunks()` — режет по границам предложений, чанк ≤ 900 симв.
+  - `_synthesize_one()` — синтез одного чанка, 2 попытки
+  - `_synthesize_chunked()` — синтезирует N чанков, склеивает MP3 побайтово, удаляет tmp-файлы
+  - Лимит: тексты > 9000 симв. пропускаются; 300–9000 → авточанкинг
+- [x] `main.py` — лимиты `<= 300` сняты; `tts.py` сам решает, что озвучивать
+
+**Что я узнал по Python (DAY 7):**
+- `struct.pack("<HHH", ...)` — упаковка чисел в бинарный формат Little-Endian. `<` = little-endian, `H` = uint16, `B` = uint8, `I` = uint32.
+- ICO-формат: заголовок (6 байт) + массив ICONDIRENTRY (16 байт каждый) + данные PNG. Ширина/высота `0` означает 256px.
+- `QScrollArea.setWidgetResizable(True)` — виджет внутри автоматически растягивается по ширине scroll area. Нужно для корректного wordwrap у QLabel.
+- `setHorizontalScrollBarPolicy(ScrollBarAlwaysOff)` — убирает горизонтальный скролл, слово переносится, а не скроллится вбок.
+- `viewport().setStyleSheet(...)` — стилизует «стекло» scroll area (слой, на котором рисуется виджет). Без этого фон может быть белым.
+- `QMessageBox.setTextFormat(Qt.TextFormat.RichText)` — включает HTML-форматирование в тексте сообщения (`<b>`, `<br>`, и т.д.).
+- Drag без рамки: сохранить `event.globalPosition().toPoint()` и `self.pos()` при `mousePressEvent`, в `mouseMoveEvent` вычислить дельту и вызвать `self.move()`. Qt-виджет без рамки — просто окно без оформления.
+- Resize без рамки: 8px зона у краёв → `_get_resize_dir()` возвращает строку ('nw','n','ne'…). В `_do_resize()` пересчитать геометрию через `geo.right()+1 - new_w` для левого/верхнего ресайза (фиксируется правый/нижний край).
+- QLabel не принимает события мыши по умолчанию (нет text interaction) → события всплывают к родителю. Поэтому `mousePressEvent` на popup срабатывает при клике на текст.
+- `setMouseTracking(True)` — `mouseMoveEvent` вызывается даже без нажатой кнопки. Нужно для смены курсора на resize-стрелки при hover.
+- ctypes + WM_NCHITTEST: НЕ использовать в PyQt6 — `ctypes.wintypes.WPARAM/LPARAM` на 64-бит имеют неправильный размер (4 байта вместо 8), смещения полей MSG съезжают → access violation при первом `show()`. Использовать чистый Qt-подход.
+- `tempfile.mkstemp()` возвращает `(fd, path)`: дескриптор файла + путь. Нужно закрыть fd через `os.close(fd)` перед записью в файл другим способом, иначе утечка файловых дескрипторов.
+- MP3 конкатенация: побайтовое склеивание нескольких MP3-файлов (`f.write(chunk.read_bytes())`) работает — pygame воспроизводит склеенный файл без артефактов.
+
+**DAY 7 (продолжение 2) — Быстрый перевод: 3-фазный pipeline + лимит текста ✅**
+
+- [x] `main.py` — pipeline разбит на 3 независимые фазы:
+  - **Фаза 1** (только DeepL) → `pipeline_bridge.result_ready` → popup показывает перевод немедленно
+  - **Фаза 2** (eSpeak IPA, медленный subprocess) → `ipa_bridge.ipa_ready` → транскрипция дописывается отдельно
+  - **Фаза 3** (TTS synthesis) → `audio_bridge.src_ready` / `audio_bridge.tgt_ready` → кнопки появляются по готовности
+- [x] Новые bridge-классы: `AudioReadyBridge(src_ready, tgt_ready)`, `IpaBridge(ipa_ready)`
+- [x] `on_src_audio_ready` / `on_tgt_audio_ready` — отдельные слоты вместо логики в `on_result`
+- [x] `src/ui/popup.py` — добавлен метод `set_ipa(ipa)` для отложенного обновления транскрипции
+- [x] `main.py` — `PipelineResult` дополнен полем `display_original` — popup показывает полный оригинальный текст, не обрезанный для DeepL
+- [x] `main.py` — лимит текста `_TRANSLATE_MAX = 1500` символов:
+  - тексты длиннее обрезаются на ближайшей границе предложения (`.rfind(". ")`)
+  - IPA и TTS тоже используют обрезанный текст
+  - DeepL отвечает быстро; для длинных документов → deepl.com
+- [x] `main.py` — `tts.stop()` при нажатии хоткея: прерывает воспроизведение предыдущего аудио
+
+**Что я узнал по Python (DAY 7 продолжение):**
+- Конвейер (pipeline) можно разбить на независимые фазы — каждая фаза эмитирует свой сигнал и UI обновляется по мере готовности. Не нужно ждать самой медленной фазы.
+- `str.rfind(sub, 0, end)` — ищет последнее вхождение подстроки **слева направо** до позиции `end`. Удобно для обрезки текста на границе предложения.
+- Замыкание захватывает переменную по имени: если в `pipeline_task` используется `translate_text`, нужно убедиться, что это не изменится позже — либо использовать default argument, либо создавать переменную внутри вложенной функции.
+- Несколько bridge-классов лучше одного «бога»: `AudioReadyBridge` отвечает за аудио, `IpaBridge` — за транскрипцию. Каждый делает одно дело.
+- `display_original` в dataclass: поле со значением по умолчанию (`= ""`) позволяет передавать опциональные данные без изменения остального кода.
+
+> Подробный разбор: `docs/learning_notes/day_7_pipeline_optimization.md`
+
+---
+
+## DAY 8 — Кнопка «Копировать» + тест pipeline + лёгкая тема + сборка PyInstaller
+
+**План:**
+- [ ] `src/ui/popup.py` — кнопка «Копировать перевод» в нижней строке (рядом с кнопками TTS)
+  - `QApplication.clipboard().setText(translated)` — одна строка
+  - кнопка меняет текст на «✓ Скопировано» на 1.5 с, потом возвращается
+- [ ] Тесты для 3-фазного pipeline в `tests/test_pipeline.py`:
+  - фаза 1 эмитирует результат сразу (IPA и audio=None)
+  - фаза 2 эмитирует IPA отдельно
+  - фаза 3 эмитирует аудио отдельно
+  - лимит 1500 симв. — обрезание на границе предложения
+  - отмена по generation counter
+- [ ] Лёгкая тема Catppuccin Latte — убедиться, что уже работает из меню трея
+- [ ] Сборка `dist/LingvoOS/LingvoOS.exe` через `pyinstaller LingvoOS.spec` — проверить запуск без Python
+

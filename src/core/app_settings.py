@@ -1,0 +1,125 @@
+"""
+Настройки приложения — изменяются в рантайме и сохраняются между запусками.
+
+ОБУЧЕНИЕ:
+- Отличие от src/config.py: config.py читает .env один раз при старте
+  (API-ключ, хоткей — менять «на ходу» опасно или бессмысленно).
+  AppSettings — настройки, которые пользователь меняет через меню трея.
+- json.dumps / json.loads — сериализация в человекочитаемый текст.
+- dataclasses.asdict() — превращает @dataclass в обычный dict для json.dumps.
+- %APPDATA% на Windows — пользовательская папка для данных приложений
+  (C:\\Users\\<user>\\AppData\\Roaming). Правильное место для settings.json.
+"""
+import json
+import os
+from dataclasses import dataclass, asdict, field
+from pathlib import Path
+
+from loguru import logger
+
+
+LANGUAGES: list[tuple[str, str]] = [
+    ("RU",    "Русский"),
+    ("DE",    "Немецкий"),
+    ("FR",    "Французский"),
+    ("ES",    "Испанский"),
+    ("EN-GB", "Английский (EN)"),
+    ("HE",    "Иврит"),
+]
+
+TTS_VOICES: list[tuple[str, str]] = [
+    ("en-US-GuyNeural",   "Guy  (США, муж.)"),
+    ("en-US-JennyNeural", "Jenny  (США, жен.)"),
+    ("en-GB-RyanNeural",  "Ryan  (Великобритания, муж.)"),
+]
+
+# Голос для озвучки ПЕРЕВОДА — по коду целевого языка.
+# edge-tts поддерживает все эти голоса.
+LANG_VOICES: dict[str, str] = {
+    "RU":    "ru-RU-DmitryNeural",
+    "DE":    "de-DE-ConradNeural",
+    "FR":    "fr-FR-HenriNeural",
+    "ES":    "es-ES-AlvaroNeural",
+    "EN-GB": "en-US-GuyNeural",
+    "HE":    "he-IL-AvriNeural",
+}
+
+THEMES: list[tuple[str, str]] = [
+    ("dark",  "Тёмная"),
+    ("light", "Светлая"),
+]
+
+# Голос для озвучки ОРИГИНАЛА — по коду исходного языка (DeepL возвращает в uppercase).
+# Для английского (EN) voice берётся из tts.voice (настройка пользователя в трее).
+SRC_VOICES: dict[str, str] = {
+    "RU": "ru-RU-DmitryNeural",
+    "DE": "de-DE-ConradNeural",
+    "FR": "fr-FR-HenriNeural",
+    "ES": "es-ES-AlvaroNeural",
+    "IT": "it-IT-DiegoNeural",
+    "PT": "pt-PT-DuarteNeural",
+    "NL": "nl-NL-MaartenNeural",
+    "PL": "pl-PL-MarekNeural",
+    "UK": "uk-UA-OstapNeural",
+    "HE": "he-IL-AvriNeural",
+    "TR": "tr-TR-AhmetNeural",
+    "JA": "ja-JP-KeitaNeural",
+    "ZH": "zh-CN-YunxiNeural",
+    "KO": "ko-KR-InJoonNeural",
+    "AR": "ar-SA-HamedNeural",
+}
+
+# Слово «переводим» на каждом целевом языке — для анимации загрузки.
+LOADING_WORDS: dict[str, str] = {
+    "RU":    "переводим",
+    "DE":    "übersetze",
+    "FR":    "traduction",
+    "ES":    "traduciendo",
+    "EN-GB": "translating",
+    "HE":    "מתרגם",
+}
+
+
+def _settings_path() -> Path:
+    appdata = os.environ.get("APPDATA", "")
+    if appdata:
+        return Path(appdata) / "LingvoOS" / "settings.json"
+    # Запасной вариант: рядом с main.py
+    return Path(__file__).resolve().parent.parent.parent / "settings.json"
+
+
+@dataclass
+class AppSettings:
+    """Рантайм-настройки, хранятся в %APPDATA%\\LingvoOS\\settings.json."""
+    target_lang: str = "RU"
+    tts_voice:   str = "en-US-GuyNeural"
+    theme:       str = "dark"
+
+    @classmethod
+    def load(cls) -> "AppSettings":
+        """Загружает настройки из файла. При любой ошибке — умолчания."""
+        path = _settings_path()
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            # Принимаем только строковые значения — dataclass не проверяет типы сам.
+            known = {
+                k: v for k, v in data.items()
+                if k in cls.__dataclass_fields__ and isinstance(v, str)
+            }
+            return cls(**known)
+        except FileNotFoundError:
+            logger.debug("AppSettings: файл не найден, используем умолчания")
+            return cls()
+        except (json.JSONDecodeError, TypeError) as e:
+            logger.warning(f"AppSettings: ошибка чтения настроек: {e}, используем умолчания")
+            return cls()
+
+    def save(self) -> None:
+        """Сохраняет настройки в файл."""
+        path = _settings_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            json.dumps(asdict(self), indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        logger.debug(f"AppSettings сохранены: {asdict(self)}")
