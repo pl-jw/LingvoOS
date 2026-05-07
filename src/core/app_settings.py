@@ -12,7 +12,7 @@
 """
 import json
 import os
-from dataclasses import dataclass, asdict, field
+from dataclasses import dataclass, asdict, field, fields as dc_fields
 from pathlib import Path
 
 from loguru import logger
@@ -102,6 +102,16 @@ class AppSettings:
     tts_voice:   str = "en-US-GuyNeural"
     theme:       str = "dark"
     hotkey:      str = "ctrl+shift+q"
+    # Шрифт исходного текста
+    orig_font_family: str  = ""
+    orig_font_size:   int  = 13
+    orig_color:       str  = ""      # hex или "" = цвет текущей темы
+    # Шрифт перевода
+    trans_font_family: str  = ""
+    trans_font_size:   int  = 15
+    trans_color:       str  = ""
+    orig_font_style:   str  = "normal"   # normal | bold | italic
+    trans_font_style:  str  = "bold"     # normal | bold | italic
 
     @classmethod
     def load(cls) -> "AppSettings":
@@ -109,10 +119,10 @@ class AppSettings:
         path = _settings_path()
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-            # Принимаем только строковые значения — dataclass не проверяет типы сам.
             known = {
-                k: v for k, v in data.items()
-                if k in cls.__dataclass_fields__ and isinstance(v, str)
+                f.name: data[f.name]
+                for f in dc_fields(cls)
+                if f.name in data and type(data[f.name]) is f.type
             }
             return cls(**known)
         except FileNotFoundError:

@@ -134,6 +134,7 @@ def main() -> int:
     app_settings = AppSettings.load()
     popup        = TranslationPopup()
     popup.apply_theme(app_settings.theme)
+    popup.apply_font_settings(app_settings)
     translator   = Translator(api_key=settings.deepl_api_key)
     phonetics    = Phonetics()
     tts          = TTS(voice=app_settings.tts_voice)
@@ -236,6 +237,18 @@ def main() -> int:
         logger.info(f"Хоткей: {app_settings.hotkey}")
 
     hotkey_group.triggered.connect(on_hotkey_changed)
+
+    # ── Шрифты ──
+    def open_font_settings() -> None:
+        from PyQt6.QtWidgets import QDialog
+        from src.ui.font_settings_dialog import FontSettingsDialog
+        dlg = FontSettingsDialog(app_settings, theme=app_settings.theme)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            dlg.apply_to(app_settings)
+            app_settings.save()
+            popup.apply_font_settings(app_settings)
+
+    tray_menu.addAction("Шрифты...").triggered.connect(open_font_settings)
 
     tray_menu.addSeparator()
 
