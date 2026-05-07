@@ -31,7 +31,8 @@ from src.core.tts import TTS, init_pygame_mixer
 from src.core.history import TranslationHistory
 from src.core.autostart import is_autostart_enabled, set_autostart
 from src.core.app_settings import (
-    AppSettings, LANGUAGES, TTS_VOICES, LANG_VOICES, THEMES, SRC_VOICES, LOADING_WORDS
+    AppSettings, LANGUAGES, TTS_VOICES, LANG_VOICES, THEMES, SRC_VOICES, LOADING_WORDS,
+    HOTKEYS,
 )
 
 
@@ -141,6 +142,8 @@ def main() -> int:
 
     executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="pipeline")
 
+    _session_count: list[int] = [0]
+
     capture_bridge  = CaptureBridge()
     pipeline_bridge = PipelineBridge()
     tts_bridge      = TtsBridge()
@@ -214,6 +217,25 @@ def main() -> int:
         logger.info(f"Тема: {app_settings.theme}")
 
     theme_group.triggered.connect(on_theme_changed)
+
+    # ── Хоткей ──
+    hotkey_menu  = tray_menu.addMenu("Хоткей")
+    hotkey_group = QActionGroup(hotkey_menu)
+    hotkey_group.setExclusive(True)
+    for hk_id, hk_label in HOTKEYS:
+        act = hotkey_menu.addAction(hk_label)
+        act.setCheckable(True)
+        act.setChecked(hk_id == app_settings.hotkey)
+        act.setData(hk_id)
+        hotkey_group.addAction(act)
+
+    def on_hotkey_changed(action) -> None:
+        app_settings.hotkey = action.data()
+        app_settings.save()
+        _start_capture(app_settings.hotkey)
+        logger.info(f"Хоткей: {app_settings.hotkey}")
+
+    hotkey_group.triggered.connect(on_hotkey_changed)
 
     tray_menu.addSeparator()
 
@@ -290,6 +312,8 @@ def main() -> int:
         if not trans.is_error:
             history.add(trans.source_text, trans.translated_text)
             _rebuild_history_menu()
+            _session_count[0] += 1
+            tray.setToolTip(f"LingvoOS — переведено: {_session_count[0]}")
 
     def on_src_audio_ready(audio_path: Path, label: str) -> None:
         if not mixer_ok:
@@ -393,19 +417,29 @@ def main() -> int:
     tts_bridge.play_tgt_done.connect(on_tgt_done)
 
     # --- Захват хоткея ---
-    capture = CaptureService(hotkey=settings.hotkey)
-    capture.on_capture(capture_bridge.text_captured.emit)
-    capture.start()
+    _capture: list[CaptureService] = []
+
+    def _start_capture(hotkey: str) -> None:
+        if _capture:
+            _capture[0].stop()
+            _capture.clear()
+        c = CaptureService(hotkey=hotkey)
+        c.on_capture(capture_bridge.text_captured.emit)
+        c.start()
+        _capture.append(c)
+        logger.info(f"Listening for hotkey: {hotkey}")
+
+    _start_capture(app_settings.hotkey)
 
     def on_quit() -> None:
         logger.info("Shutting down...")
-        capture.stop()
-        tts.stop()   # прерывает play()-цикл в потоке → поток завершается → процесс выходит
+        if _capture:
+            _capture[0].stop()
+        tts.stop()
         executor.shutdown(wait=False, cancel_futures=True)
 
     app.aboutToQuit.connect(on_quit)
 
-    logger.info(f"Listening for hotkey: {settings.hotkey}")
     return app.exec()
 
 

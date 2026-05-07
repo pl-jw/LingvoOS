@@ -12,6 +12,7 @@
   `DeepLException`) и возвращаем `TranslationResult` с понятным сообщением.
   Принцип: переводчик НИКОГДА не падает — UI должен оставаться отзывчивым.
 """
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Optional
 import deepl
@@ -31,6 +32,8 @@ class TranslationResult:
 # Кэш-ключ: (исходный_текст, целевой_язык, исходный_язык_или_None_для_автоопределения)
 CacheKey = tuple[str, str, Optional[str]]
 
+_CACHE_MAX = 200   # максимум записей в LRU-кэше
+
 
 class Translator:
     """Переводчик через DeepL.
@@ -44,7 +47,7 @@ class Translator:
     def __init__(self, api_key: str) -> None:
         self.api_key = api_key
         self._client: Optional[deepl.Translator] = None
-        self._cache: dict[CacheKey, TranslationResult] = {}
+        self._cache: OrderedDict[CacheKey, TranslationResult] = OrderedDict()
 
         if api_key:
             try:
@@ -97,6 +100,8 @@ class Translator:
                 source_lang=detected,
                 target_lang=target_lang,
             )
+            if len(self._cache) >= _CACHE_MAX:
+                self._cache.popitem(last=False)   # вытесняем самый старый
             self._cache[cache_key] = result
             logger.info(f"Translator: переведено ({detected} → {target_lang}, {len(text)} симв.)")
             return result
@@ -112,7 +117,11 @@ class Translator:
             return self._error_result(text, target_lang, source_lang,
                                       "[ошибка: лимит DeepL исчерпан на этот месяц]")
         except deepl.DeepLException as e:
-            # Сюда падают: ConnectionException, TooManyRequests, и прочие специфичные DeepL-ошибки.
+            msg = str(e).lower()
+            if any(w in msg for w in ("connection", "timeout", "network", "refused", "unreachable")):
+                logger.error(f"Translator: нет соединения: {e}")
+                return self._error_result(text, target_lang, source_lang,
+                                          "[нет интернета — проверьте подключение]")
             logger.error(f"Translator: DeepL error: {e}")
             return self._error_result(text, target_lang, source_lang,
                                       f"[ошибка DeepL: {e}]")

@@ -49,6 +49,13 @@ THEMES: list[tuple[str, str]] = [
     ("light", "Светлая"),
 ]
 
+HOTKEYS: list[tuple[str, str]] = [
+    ("ctrl+shift+q", "Ctrl+Shift+Q"),
+    ("ctrl+shift+w", "Ctrl+Shift+W"),
+    ("ctrl+shift+e", "Ctrl+Shift+E"),
+    ("ctrl+shift+t", "Ctrl+Shift+T"),
+]
+
 # Голос для озвучки ОРИГИНАЛА — по коду исходного языка (DeepL возвращает в uppercase).
 # Для английского (EN) voice берётся из tts.voice (настройка пользователя в трее).
 SRC_VOICES: dict[str, str] = {
@@ -94,6 +101,7 @@ class AppSettings:
     target_lang: str = "RU"
     tts_voice:   str = "en-US-GuyNeural"
     theme:       str = "dark"
+    hotkey:      str = "ctrl+shift+q"
 
     @classmethod
     def load(cls) -> "AppSettings":
