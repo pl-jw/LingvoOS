@@ -298,9 +298,31 @@ def main() -> int:
         w.entry_selected.connect(
             lambda orig, trans: popup.show_translation(orig, trans)
         )
-        w.finished.connect(lambda: _hw.clear())
+        # Восстанавливаем сохранённую геометрию
+        if app_settings.history_win_w > 0:
+            w.setGeometry(
+                app_settings.history_win_x, app_settings.history_win_y,
+                app_settings.history_win_w, app_settings.history_win_h,
+            )
+        def _on_hw_finished() -> None:
+            if _hw:
+                geo = _hw[0].geometry()
+                app_settings.history_win_x = geo.x()
+                app_settings.history_win_y = geo.y()
+                app_settings.history_win_w = geo.width()
+                app_settings.history_win_h = geo.height()
+                app_settings.save()
+            _hw.clear()
+        w.finished.connect(lambda _: _on_hw_finished())
         _hw.append(w)
         w.show()
+
+    def open_history_search() -> None:
+        """Открывает окно истории с фокусом на поле поиска."""
+        open_history_window()
+        if _hw:
+            _hw[0]._search.setFocus()
+            _hw[0]._search.selectAll()
 
     history_menu = tray_menu.addMenu("История")
     _empty_act = history_menu.addAction("(пусто)")
@@ -360,6 +382,7 @@ def main() -> int:
             )
         if len(entries) > 0:
             history_menu.addSeparator()
+            history_menu.addAction("Поиск в истории…").triggered.connect(open_history_search)
             history_menu.addAction("Открыть все…").triggered.connect(open_history_window)
 
     # --- Слоты ---

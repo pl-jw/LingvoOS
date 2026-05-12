@@ -112,6 +112,11 @@ class AppSettings:
     trans_color:       str  = ""
     orig_font_style:   str  = "normal"   # normal | bold | italic
     trans_font_style:  str  = "bold"     # normal | bold | italic
+    # Геометрия окна истории (восстанавливается при следующем открытии)
+    history_win_x: int = -1
+    history_win_y: int = -1
+    history_win_w: int = 0
+    history_win_h: int = 0
 
     @classmethod
     def load(cls) -> "AppSettings":

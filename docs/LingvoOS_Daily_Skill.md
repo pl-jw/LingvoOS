@@ -687,3 +687,46 @@
 - `QSystemTrayIcon.activated` сигнал передаёт `ActivationReason`. `Trigger` = одиночный левый клик. `Context` = правый клик (меню открывается автоматически, `Context` обычно не перехватывают).
 
 > Подробный разбор: `docs/learning_notes/day_14_delegate_compare_tray_click.md`
+
+---
+
+## DAY 15 — Pin button + geometry restore + quick search from tray ✅
+
+**Дата:** 2026-05-12
+
+**Что сделано:**
+- [x] `src/core/app_settings.py` — 4 новых поля геометрии окна истории:
+  - `history_win_x`, `history_win_y` (int, дефолт -1 = «не задано»), `history_win_w`, `history_win_h`
+  - Сохраняются при закрытии окна, восстанавливаются при следующем открытии
+- [x] `src/ui/popup.py` — кнопка «Закрепить» (pin):
+  - `_btn_pin` ("○"/"●") в `_build_top_row()` рядом с кнопкой закрытия
+  - `_pinned: bool = False` — состояние
+  - `is_pinned` property (read-only снаружи)
+  - `_on_pin_clicked()` — переключает `_pinned`, обновляет текст и цвет кнопки
+  - `_update_pin_style(colors)` — активный = синий (`c["blue"]`), неактивный = subtext
+  - `start_loading()` — при `_pinned=True` не сбрасывает `_user_resized` и не перемещает popup
+- [x] `main.py` — сохранение/восстановление геометрии `HistoryWindow`:
+  - `_on_hw_finished(hw)` — читает `hw.geometry()` и сохраняет 4 поля в `settings`
+  - `open_history_window()` — после создания окна восстанавливает позицию если `settings.history_win_x >= 0`
+  - `open_history_search()` — `open_history_window()` + фокус на поле поиска `hw._search.setFocus()`
+  - Пункт «Поиск в истории…» в подменю «История» меню трея
+- [x] `tests/test_popup.py` — 5 новых тестов pin:
+  - `test_pin_button_initially_unpinned` — текст "○", `is_pinned=False`
+  - `test_pin_button_toggles_to_pinned` — после клика "●", `is_pinned=True`
+  - `test_pin_button_toggles_back` — второй клик возвращает в "○"
+  - `test_start_loading_resets_user_resized_when_unpinned` — `_user_resized=True` сбрасывается
+  - `test_start_loading_preserves_user_resized_when_pinned` — при pin не сбрасывается
+- [x] **Итог:** `pytest` → **179/179 passed**
+
+**Что дальше (DAY 16):**
+- [ ] Auto-translate on selection: перехват выделения текста без копирования (через `xclip`/`win32clipboard` + polling или accessibility API)
+- [ ] Настройки popup: таймаут автозакрытия (когда не pinned), анимация появления
+- [ ] «Избранное»: помечать записи истории звёздочкой, фильтровать по избранному
+
+**Что я узнал по Python (DAY 15):**
+- `@property` — «геттер» без скобок: `popup.is_pinned` читается как поле, но контролируется методом. Снаружи нельзя случайно записать `popup.is_pinned = True`.
+- `QWidget.geometry()` возвращает `QRect` с полями `x()`, `y()`, `width()`, `height()`. `setGeometry(x, y, w, h)` восстанавливает позицию. Нужно вызывать до `show()` или после — Qt перемещает окно при показе.
+- Паттерн «отрицательная сигнатура»: `history_win_x = -1` означает «не задано». Проверка `if settings.history_win_x >= 0` — явная инициализация без дополнительного bool-флага.
+- Разница «закрепить позицию» и «закрепить окно поверх»: `setWindowFlag(Qt.WindowStaysOnTopHint)` — держит окно поверх других. Наш pin — просто «не перемещать popup при новом переводе». Разные задачи, разные механизмы.
+
+> Подробный разбор: `docs/learning_notes/day_15_pin_geometry_quick_search.md`

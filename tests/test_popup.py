@@ -272,3 +272,41 @@ def test_generation_counter_discards_stale_result() -> None:
     # worker второго запроса завершается — результат актуален
     pipeline(gen2)
     assert applied == [2]
+
+
+# --- Pin button ---
+
+def test_pin_button_initially_unpinned(popup: TranslationPopup) -> None:
+    """По умолчанию кнопка показывает незакреплённое состояние."""
+    assert popup._btn_pin.text() == "○"
+    assert popup.is_pinned is False
+
+
+def test_pin_button_toggles_to_pinned(popup: TranslationPopup) -> None:
+    """После первого клика попап закреплён."""
+    popup._on_pin_clicked()
+    assert popup._btn_pin.text() == "●"
+    assert popup.is_pinned is True
+
+
+def test_pin_button_toggles_back(popup: TranslationPopup) -> None:
+    """Второй клик снимает закрепление."""
+    popup._on_pin_clicked()
+    popup._on_pin_clicked()
+    assert popup._btn_pin.text() == "○"
+    assert popup.is_pinned is False
+
+
+def test_start_loading_resets_user_resized_when_unpinned(popup: TranslationPopup) -> None:
+    """start_loading() сбрасывает _user_resized если попап не закреплён."""
+    popup._user_resized = True
+    popup.start_loading("hello")
+    assert popup._user_resized is False
+
+
+def test_start_loading_preserves_user_resized_when_pinned(popup: TranslationPopup) -> None:
+    """start_loading() не трогает _user_resized если попап закреплён."""
+    popup._on_pin_clicked()  # pin it
+    popup._user_resized = True
+    popup.start_loading("hello")
+    assert popup._user_resized is True

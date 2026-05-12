@@ -105,6 +105,7 @@ class TranslationPopup(QWidget):
         self._trans_color_override: str = ""
         self._trans_font_style:    str = "bold"
 
+        self._pinned       = False   # True = не перемещаться при новых переводах
         self._user_resized = False   # True если пользователь вручную изменил размер
 
         # Состояние drag / resize
@@ -257,13 +258,19 @@ class TranslationPopup(QWidget):
         self._build_bottom_row(root)
 
     def _build_top_row(self, root: QVBoxLayout) -> None:
-        """Верхняя строка: оригинальный текст + кнопка закрытия."""
+        """Верхняя строка: оригинальный текст + кнопка pin + кнопка закрытия."""
         top_row = QHBoxLayout()
-        top_row.setSpacing(6)
+        top_row.setSpacing(4)
 
         self._label_original = QLabel("—")
         self._label_original.setWordWrap(True)
         top_row.addWidget(self._label_original, stretch=1)
+
+        self._btn_pin = QPushButton("○")
+        self._btn_pin.setFixedSize(22, 22)
+        self._btn_pin.setToolTip("Закрепить — popup не будет перемещаться при новых переводах")
+        self._btn_pin.clicked.connect(self._on_pin_clicked)
+        top_row.addWidget(self._btn_pin, alignment=Qt.AlignmentFlag.AlignTop)
 
         self._btn_close = QPushButton("×")
         self._btn_close.setFixedSize(22, 22)
@@ -332,9 +339,29 @@ class TranslationPopup(QWidget):
         self._btn_copy.setText("⎘ Копировать")
         self._btn_copy.setEnabled(True)
 
+    def _on_pin_clicked(self) -> None:
+        self._pinned = not self._pinned
+        self._btn_pin.setText("●" if self._pinned else "○")
+        colors = _THEMES.get(self._current_theme, _THEMES["dark"])
+        self._update_pin_style(colors)
+
     def _on_close_clicked(self) -> None:
         self.closed.emit()
         self.hide()
+
+    @property
+    def is_pinned(self) -> bool:
+        return self._pinned
+
+    def _update_pin_style(self, c: dict) -> None:
+        color = c["blue"] if self._pinned else c["subtext"]
+        self._btn_pin.setStyleSheet(f"""
+            QPushButton {{
+                background: transparent; color: {color};
+                border: none; font-size: 13px; padding: 0;
+            }}
+            QPushButton:hover {{ color: {c['blue']}; }}
+        """)
 
     def _make_separator(self) -> QFrame:
         line = QFrame()
@@ -386,6 +413,7 @@ class TranslationPopup(QWidget):
             }}
             QPushButton:hover {{ color: {c['red']}; }}
         """)
+        self._update_pin_style(c)
         # Перевод — тоже через setFont (внутри QScrollArea stylesheet font-size ненадёжен)
         trans_font = QFont(self._trans_font_family) if self._trans_font_family else QFont()
         trans_font.setPixelSize(self._trans_font_size)
@@ -449,7 +477,8 @@ class TranslationPopup(QWidget):
 
     def start_loading(self, original: str, loading_word: str = "переводим") -> None:
         """Показывает popup сразу с анимацией загрузки. Вызывать при нажатии хоткея."""
-        self._user_resized = False   # новый запрос — сбрасываем ручной resize
+        if not self._pinned:
+            self._user_resized = False   # новый запрос — сбрасываем ручной resize
         self._loading_word = loading_word
         preview = original if len(original) <= 120 else original[:117] + "…"
         self._label_original.setText(preview)
@@ -463,8 +492,9 @@ class TranslationPopup(QWidget):
         self._loading_step = 0
         self._loading_timer.start()
 
-        self._position_near_cursor()
-        self.adjustSize()
+        if not self._pinned:
+            self._position_near_cursor()
+            self.adjustSize()
         self.show()
         self.raise_()
 
