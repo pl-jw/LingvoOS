@@ -10,9 +10,11 @@
 - Callback — функция, переданная нами; вызывается при захвате текста.
 - pyperclip.paste() читает буфер обмена синхронно.
 """
+import time
 from typing import Callable, Optional
 import pyperclip
-from pynput.keyboard import Listener, Key, KeyCode
+from pynput.keyboard import Listener, Key, KeyCode, Controller as KbdController
+from pynput import mouse
 from loguru import logger
 
 
@@ -166,3 +168,103 @@ class CaptureService:
         self._listener = None
         self._pressed.clear()
         logger.info("CaptureService остановлен")
+
+
+class SelectionCaptureService:
+    """Захватывает текст по выделению: Space зажат + drag мышкой.
+
+    Жизненный цикл:
+        sel = SelectionCaptureService()
+        sel.on_capture(callback)
+        sel.enabled = True
+        sel.start()
+        ...
+        sel.stop()
+    """
+
+    def __init__(self) -> None:
+        self._callback: Optional[Callable[[str], None]] = None
+        self._kb_listener: Optional[Listener] = None
+        self._mouse_listener = None
+        self._pressed: set = set()
+        self._mouse_down_pos: Optional[tuple] = None
+        self.enabled: bool = False
+
+    def on_capture(self, callback: Callable[[str], None]) -> None:
+        self._callback = callback
+
+    def start(self) -> None:
+        """Запускает слушатели клавиатуры и мыши в фоновых потоках."""
+        if self._kb_listener is not None:
+            return
+        self._kb_listener = Listener(
+            on_press=self._on_kb_press,
+            on_release=self._on_kb_release,
+        )
+        self._mouse_listener = mouse.Listener(on_click=self._on_mouse_click)
+        self._kb_listener.start()
+        self._mouse_listener.start()
+        logger.info("SelectionCaptureService запущен")
+
+    def stop(self) -> None:
+        """Останавливает слушатели."""
+        if self._kb_listener:
+            self._kb_listener.stop()
+            self._kb_listener = None
+        if self._mouse_listener:
+            self._mouse_listener.stop()
+            self._mouse_listener = None
+        self._pressed.clear()
+        logger.info("SelectionCaptureService остановлен")
+
+    def _on_kb_press(self, key) -> None:
+        self._pressed.add(_key_id(key))
+
+    def _on_kb_release(self, key) -> None:
+        self._pressed.discard(_key_id(key))
+
+    def _on_mouse_click(self, x, y, button, pressed) -> None:
+        from pynput.mouse import Button as MouseButton
+        if button != MouseButton.left:
+            return
+        if pressed:
+            self._mouse_down_pos = (x, y)
+            return
+        if not self.enabled:
+            return
+        if Key.space not in self._pressed:
+            return
+        if self._mouse_down_pos is None:
+            return
+        dx = x - self._mouse_down_pos[0]
+        dy = y - self._mouse_down_pos[1]
+        if dx * dx + dy * dy < 25:   # порог: 5px
+            return
+        self._read_selection()
+
+    def _read_selection(self) -> None:
+        """Читает выделенный текст через Ctrl+C. Сохраняет и восстанавливает буфер."""
+        try:
+            old = pyperclip.paste()
+        except Exception:
+            old = ""
+        try:
+            time.sleep(0.05)
+            ctrl = KbdController()
+            ctrl.press(Key.ctrl)
+            ctrl.press(KeyCode.from_char('c'))
+            ctrl.release(KeyCode.from_char('c'))
+            ctrl.release(Key.ctrl)
+            time.sleep(0.1)
+            text = pyperclip.paste()
+            if text and text.strip() and text != old:
+                if self._callback is not None:
+                    self._callback(text)
+        except Exception as e:
+            logger.error(f"SelectionCapture: ошибка чтения выделения: {e}")
+        finally:
+            try:
+                time.sleep(0.05)
+                pyperclip.copy(old)
+            except Exception:
+                pass

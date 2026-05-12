@@ -11,8 +11,10 @@
 """
 import pytest
 from pynput.keyboard import Key, KeyCode
+from pynput.mouse import Button as MouseButton
+from unittest.mock import MagicMock
 
-from src.core.capture import CaptureService, _parse_hotkey
+from src.core.capture import CaptureService, SelectionCaptureService, _parse_hotkey
 from src.core import capture as capture_module
 
 
@@ -165,3 +167,95 @@ def test_capture_without_callback_does_not_crash(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(capture_module.pyperclip, "paste", lambda: "hello")
     s = CaptureService()
     s._on_hotkey()
+
+
+# ---------------------------------------------------------------------------
+# SelectionCaptureService
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def sel_capture():
+    s = SelectionCaptureService()
+    s.enabled = True
+    return s
+
+
+def test_selection_triggers_on_space_drag(sel_capture, monkeypatch) -> None:
+    """Space зажат + drag > 5px → callback вызывается с текстом выделения."""
+    captured = []
+    sel_capture.on_capture(captured.append)
+
+    clipboard_values = ["старый текст", "новый выделенный текст"]
+    call_count = [0]
+
+    def fake_paste():
+        val = clipboard_values[min(call_count[0], len(clipboard_values) - 1)]
+        call_count[0] += 1
+        return val
+
+    monkeypatch.setattr("src.core.capture.pyperclip.paste", fake_paste)
+    monkeypatch.setattr("src.core.capture.pyperclip.copy", lambda x: None)
+
+    mock_ctrl = MagicMock()
+    monkeypatch.setattr("src.core.capture.KbdController", lambda: mock_ctrl)
+    monkeypatch.setattr("src.core.capture.time.sleep", lambda x: None)
+
+    sel_capture._pressed.add(Key.space)
+    sel_capture._mouse_down_pos = (0, 0)
+    sel_capture._on_mouse_click(100, 50, MouseButton.left, False)
+
+    assert captured == ["новый выделенный текст"]
+
+
+def test_selection_no_trigger_without_space(sel_capture, monkeypatch) -> None:
+    """Drag без Space → callback не вызывается."""
+    captured = []
+    sel_capture.on_capture(captured.append)
+    monkeypatch.setattr("src.core.capture.pyperclip.paste", lambda: "text")
+    monkeypatch.setattr("src.core.capture.pyperclip.copy", lambda x: None)
+    monkeypatch.setattr("src.core.capture.time.sleep", lambda x: None)
+
+    sel_capture._mouse_down_pos = (0, 0)
+    # Space NOT in _pressed
+    sel_capture._on_mouse_click(100, 50, MouseButton.left, False)
+
+    assert captured == []
+
+
+def test_selection_no_trigger_no_drag(sel_capture, monkeypatch) -> None:
+    """Space зажат, но нет drag (< 5px) → callback не вызывается."""
+    captured = []
+    sel_capture.on_capture(captured.append)
+    monkeypatch.setattr("src.core.capture.pyperclip.paste", lambda: "text")
+    monkeypatch.setattr("src.core.capture.pyperclip.copy", lambda x: None)
+    monkeypatch.setattr("src.core.capture.time.sleep", lambda x: None)
+
+    sel_capture._pressed.add(Key.space)
+    sel_capture._mouse_down_pos = (0, 0)
+    sel_capture._on_mouse_click(2, 2, MouseButton.left, False)
+
+    assert captured == []
+
+
+def test_selection_restores_clipboard(sel_capture, monkeypatch) -> None:
+    """Буфер обмена восстанавливается после чтения выделения."""
+    restored = []
+    clipboard_values = ["оригинальный буфер", "выделенный текст"]
+    call_count = [0]
+
+    def fake_paste():
+        val = clipboard_values[min(call_count[0], len(clipboard_values) - 1)]
+        call_count[0] += 1
+        return val
+
+    monkeypatch.setattr("src.core.capture.pyperclip.paste", fake_paste)
+    monkeypatch.setattr("src.core.capture.pyperclip.copy", restored.append)
+    monkeypatch.setattr("src.core.capture.KbdController", lambda: MagicMock())
+    monkeypatch.setattr("src.core.capture.time.sleep", lambda x: None)
+
+    sel_capture.on_capture(lambda t: None)
+    sel_capture._pressed.add(Key.space)
+    sel_capture._mouse_down_pos = (0, 0)
+    sel_capture._on_mouse_click(100, 50, MouseButton.left, False)
+
+    assert restored[-1] == "оригинальный буфер"
