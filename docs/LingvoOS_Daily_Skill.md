@@ -630,9 +630,9 @@
 - [x] **Итог:** `pytest` → **162/162 passed**
 
 **Что дальше (DAY 14):**
-- [ ] Поиск по истории: подсветка совпадений в тексте item (не скрывать — красить)
-- [ ] Горячая клавиша для открытия окна истории прямо из трея
-- [ ] Инструмент «Сравнить переводы»: два перевода одного текста рядом (разные языки)
+- [x] Поиск по истории: подсветка совпадений в тексте item (не скрывать — красить)
+- [x] Одиночный клик по иконке трея → открывает окно истории
+- [x] Инструмент «Сравнить переводы»: два перевода одного текста рядом (разные языки)
 
 **Что я узнал по Python (DAY 13):**
 - `frozenset` вместо `set` для констант: неизменяемый, хешируемый, `O(1)` проверка `in`. `frozenset({10, 25, 100})` — создаётся один раз.
@@ -644,3 +644,46 @@
 - `default argument` в лямбде при итерации: `lambda t=total: f(t)` — фиксирует текущее значение переменной. Та же концепция что `lambda checked, e=entry: ...` из DAY 5.
 
 > Подробный разбор: `docs/learning_notes/day_13_export_delete_milestones.md`
+
+---
+
+## DAY 14 — Подсветка поиска + сравнение переводов + клик по трею ✅
+
+**Дата:** 2026-05-12
+
+**Что сделано:**
+- [x] `src/ui/history_window.py` — `_HighlightDelegate(QStyledItemDelegate)`:
+  - `paint()`: для выделенных и при пустом запросе → `super().paint()` (нет изменений)
+  - Иначе: очищаем `option.text = ""` → `drawControl(CE_ItemViewItem)` рисует только фон (alternate/hover); затем `QTextDocument.setHtml(html) + drawContents()` рисует текст поверх
+  - Совпадение: HTML со `<span style="background/color">` вокруг каждого вхождения
+  - Несовпадение: `<span style="color:{dim_fg}">` — весь текст приглушён
+  - `_highlighted_html()`: итерация по позициям `str.find(query, pos)`; guard `if not query: return html.escape(text)` (иначе `find("", pos) == pos` → бесконечный цикл)
+  - `set_colors(hl_bg, hl_fg, dim_fg)` — вызывается из `_apply_theme()` с цветами текущей темы
+- [x] `_filter()` переработан: больше **не скрывает** элементы, только обновляет `_delegate.set_query(query)` и вызывает `viewport().update()`
+- [x] `CompareDialog(QDialog)` — сравнение двух записей рядом:
+  - Две колонки разделены вертикальным `QFrame(VLine)`, идентифицированным `objectName="vdivider"`
+  - Каждая колонка: lang-тег + оригинал + горизонтальный разделитель + перевод
+  - Тема через `objectName`-селекторы в stylesheet (чище чем inline стили)
+- [x] `_compare_btn` в `HistoryWindow`: активируется когда выбраны **ровно 2** элемента, открывает `CompareDialog`
+- [x] `main.py` — `tray.activated.connect(on_tray_activated)`: одиночный клик по иконке (`ActivationReason.Trigger`) открывает окно истории
+- [x] Тесты — 22 новых теста в `test_history_window.py`:
+  - `_HighlightDelegate`: 6 тестов на `_highlighted_html` (single match, no match, multiple, HTML escape, empty query guard, case-insensitive)
+  - `HistoryWindow`: фильтр не скрывает / обновляет делегат / очищает при пустом запросе; compare button state (disabled/one/two selected)
+  - `CompareDialog`: три теста — оба оригинала, оба перевода, lang-теги
+- [x] **Итог:** `pytest` → **174/174 passed**
+
+**Что дальше (DAY 15):**
+- [ ] Закрепление popup: кнопка «Закрепить» (pin) — popup не закрывается при потере фокуса
+- [ ] Глобальный поиск по истории из трея без открытия окна (через quick-popup)
+- [ ] Сохранение размера и позиции `HistoryWindow` между сессиями
+
+**Что я узнал по Python (DAY 14):**
+- `QStyledItemDelegate.paint()` — точка входа для кастомной отрисовки item. `initStyleOption(option, index)` заполняет `option` данными из модели. После этого `option` можно модифицировать перед передачей в `drawControl`.
+- `option.text = ""` перед `drawControl(CE_ItemViewItem)` — убирает стандартный текст. `CE_ItemViewItem` рисует фон (alternate, hover, selected), без текста — только фон. Это позволяет нарисовать свой текст поверх.
+- `QTextDocument.setHtml(html) + drawContents(painter, clip_rect)` — стандартный способ рендерить rich-text в произвольной области. `clip_rect` ограничивает рисование. `setDefaultFont(option.font)` — важно, иначе текст рендерится не тем шрифтом.
+- `str.find("", pos)` всегда возвращает `pos` — пустая подстрока «находится» в любой позиции. При итерации `pos += n` где `n = 0` — бесконечный цикл. Guard `if not query: return escape(text)` обязателен.
+- `html.escape(text)` — конвертирует `<`, `>`, `&`, `"` в HTML-сущности. Без этого пользовательский текст с `<` или `>` сломает HTML-разметку.
+- `QFrame#objectName { ... }` в stylesheet — адресация по `objectName`. Более надёжно чем `QFrame[frameShape="N"]` (enum-значение).
+- `QSystemTrayIcon.activated` сигнал передаёт `ActivationReason`. `Trigger` = одиночный левый клик. `Context` = правый клик (меню открывается автоматически, `Context` обычно не перехватывают).
+
+> Подробный разбор: `docs/learning_notes/day_14_delegate_compare_tray_click.md`

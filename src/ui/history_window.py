@@ -1,28 +1,220 @@
+"""
+Окно истории переводов.
+
+ОБУЧЕНИЕ:
+- QStyledItemDelegate позволяет полностью управлять отрисовкой каждого item.
+  Переопределяем paint(): рисуем фон через CE_ItemViewItem с option.text="",
+  затем накладываем QTextDocument с HTML-подсветкой.
+- QTextDocument.setHtml() + drawContents(painter, clip_rect) — стандартный
+  способ рендерить rich-text в произвольном прямоугольнике.
+- html.escape() обязателен перед вставкой пользовательского текста в HTML —
+  иначе символы <, >, & ломают разметку.
+"""
 import csv
-import io
+import html as html_module
 
 from PyQt6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout,
+    QDialog, QVBoxLayout, QHBoxLayout, QFrame,
     QListWidget, QListWidgetItem, QAbstractItemView, QLineEdit,
     QPushButton, QLabel, QFileDialog, QMessageBox,
+    QStyledItemDelegate, QStyle, QApplication,
 )
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import Qt, QRectF, pyqtSignal
+from PyQt6.QtGui import QTextDocument
 
 from src.core.history import HistoryEntry
 
 
+# ---------------------------------------------------------------------------
+# Делегат подсветки совпадений поиска
+# ---------------------------------------------------------------------------
+
+class _HighlightDelegate(QStyledItemDelegate):
+    """Рисует текст item с HTML-подсветкой совпадений и приглушением несовпадений."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self._query  = ""
+        self._hl_bg  = "#89B4FA"   # синий (Catppuccin blue)
+        self._hl_fg  = "#1E1E2E"   # фон темы (тёмный текст на синем)
+        self._dim_fg = "#585B70"   # subtext — приглушённый цвет
+
+    def set_colors(self, hl_bg: str, hl_fg: str, dim_fg: str) -> None:
+        self._hl_bg  = hl_bg
+        self._hl_fg  = hl_fg
+        self._dim_fg = dim_fg
+
+    def set_query(self, query: str) -> None:
+        self._query = query.lower()
+
+    def paint(self, painter, option, index) -> None:
+        self.initStyleOption(option, index)
+        is_selected = bool(option.state & QStyle.StateFlag.State_Selected)
+
+        # Выделенные элементы и пустой запрос — стандартная отрисовка
+        if not self._query or is_selected:
+            super().paint(painter, option, index)
+            return
+
+        text = option.text
+
+        # Рисуем только фон (убираем текст из option, чтобы drawControl не дублировал)
+        option.text = ""
+        style = option.widget.style() if option.widget else QApplication.style()
+        style.drawControl(QStyle.ControlElement.CE_ItemViewItem, option, painter, option.widget)
+
+        # Строим HTML
+        has_match = self._query in text.lower()
+        display_html = (
+            self._highlighted_html(text)
+            if has_match
+            else f'<span style="color:{self._dim_fg}">{html_module.escape(text)}</span>'
+        )
+
+        doc = QTextDocument()
+        doc.setDefaultFont(option.font)
+        doc.setHtml(display_html)
+
+        painter.save()
+        painter.translate(option.rect.left() + 9, option.rect.top() + 4)
+        doc.drawContents(painter, QRectF(0, 0, option.rect.width() - 18, option.rect.height()))
+        painter.restore()
+
+    def _highlighted_html(self, text: str) -> str:
+        """Оборачивает все вхождения self._query в <span> с цветом подсветки."""
+        query = self._query
+        if not query:
+            return html_module.escape(text)
+        n = len(query)
+        parts: list[str] = []
+        text_lower = text.lower()
+        pos = 0
+        while pos < len(text):
+            idx = text_lower.find(query, pos)
+            if idx == -1:
+                parts.append(html_module.escape(text[pos:]))
+                break
+            parts.append(html_module.escape(text[pos:idx]))
+            parts.append(
+                f'<span style="background:{self._hl_bg};color:{self._hl_fg}">'
+                f'{html_module.escape(text[idx:idx+n])}</span>'
+            )
+            pos = idx + n
+        return "".join(parts)
+
+
+# ---------------------------------------------------------------------------
+# Диалог сравнения двух записей
+# ---------------------------------------------------------------------------
+
+class CompareDialog(QDialog):
+    """Показывает два перевода рядом для визуального сравнения."""
+
+    def __init__(
+        self,
+        entry1: HistoryEntry,
+        entry2: HistoryEntry,
+        theme: str = "dark",
+        parent=None,
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Сравнение переводов")
+        self.setMinimumSize(680, 300)
+        self.setWindowFlag(Qt.WindowType.WindowContextHelpButtonHint, False)
+        self._build_ui(entry1, entry2)
+        self._apply_theme(theme)
+
+    def _build_ui(self, e1: HistoryEntry, e2: HistoryEntry) -> None:
+        root = QVBoxLayout(self)
+        root.setSpacing(12)
+        root.setContentsMargins(16, 16, 16, 16)
+
+        cols = QHBoxLayout()
+        cols.setSpacing(16)
+        cols.addLayout(self._make_panel(e1), stretch=1)
+
+        divider = QFrame()
+        divider.setFrameShape(QFrame.Shape.VLine)
+        divider.setObjectName("vdivider")
+        cols.addWidget(divider)
+
+        cols.addLayout(self._make_panel(e2), stretch=1)
+        root.addLayout(cols, stretch=1)
+
+        btns = QHBoxLayout()
+        btns.addStretch()
+        close_btn = QPushButton("Закрыть")
+        close_btn.clicked.connect(self.close)
+        btns.addWidget(close_btn)
+        root.addLayout(btns)
+
+    @staticmethod
+    def _make_panel(entry: HistoryEntry) -> QVBoxLayout:
+        layout = QVBoxLayout()
+        layout.setSpacing(6)
+
+        if entry.source_lang:
+            tag = QLabel(f"[{entry.source_lang} → {entry.target_lang}]")
+            tag.setObjectName("lang_tag")
+            layout.addWidget(tag)
+
+        orig = QLabel(entry.original)
+        orig.setWordWrap(True)
+        orig.setObjectName("orig_label")
+        layout.addWidget(orig)
+
+        sep = QFrame()
+        sep.setFrameShape(QFrame.Shape.HLine)
+        sep.setObjectName("hdivider")
+        layout.addWidget(sep)
+
+        trans = QLabel(entry.translated)
+        trans.setWordWrap(True)
+        trans.setObjectName("trans_label")
+        layout.addWidget(trans)
+
+        layout.addStretch()
+        return layout
+
+    def _apply_theme(self, theme: str) -> None:
+        from src.ui.popup import _THEMES
+        c = _THEMES.get(theme, _THEMES["dark"])
+        bg = c["bg"].name()
+        self.setStyleSheet(f"""
+            QDialog   {{ background: {bg}; }}
+            QLabel    {{ color: {c['text']}; background: transparent; }}
+            QLabel#lang_tag  {{ color: {c['subtext']}; font-size: 11px; }}
+            QLabel#trans_label {{ color: {c['blue']}; }}
+            QFrame#hdivider {{ background: {c['surface']}; max-height: 1px; border: none; }}
+            QFrame#vdivider {{ background: {c['surface']}; max-width:  1px; border: none; }}
+            QPushButton {{
+                background: {c['surface']}; color: {c['text']};
+                border: 1px solid {c['pressed']}; border-radius: 4px;
+                padding: 4px 14px; min-height: 28px;
+            }}
+            QPushButton:hover   {{ background: {c['hover']}; }}
+            QPushButton:pressed {{ background: {c['pressed']}; }}
+        """)
+
+
+# ---------------------------------------------------------------------------
+# Главное окно истории
+# ---------------------------------------------------------------------------
+
 class HistoryWindow(QDialog):
-    """Окно истории переводов с поиском, удалением выбранных и экспортом."""
+    """Окно истории: поиск с подсветкой, удаление выбранных, сравнение, экспорт."""
 
     entry_selected = pyqtSignal(str, str)   # original, translated
 
     def __init__(self, history, theme: str = "dark", parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("История переводов")
-        self.setMinimumSize(560, 420)
+        self.setMinimumSize(580, 420)
         self.setWindowFlag(Qt.WindowType.WindowContextHelpButtonHint, False)
 
         self._history = history
+        self._theme   = theme
+        self._delegate = _HighlightDelegate(self)
         self._build_ui()
         self._apply_theme(theme)
         self.populate()
@@ -38,20 +230,21 @@ class HistoryWindow(QDialog):
 
         # Поиск
         self._search = QLineEdit()
-        self._search.setPlaceholderText("Поиск по тексту...")
+        self._search.setPlaceholderText("Поиск по тексту... (подсвечивает совпадения)")
         self._search.textChanged.connect(self._filter)
         layout.addWidget(self._search)
 
-        # Список — множественный выбор через Shift/Ctrl
+        # Список — множественный выбор
         self._list = QListWidget()
         self._list.setAlternatingRowColors(True)
         self._list.setWordWrap(False)
         self._list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self._list.setItemDelegate(self._delegate)
         self._list.itemDoubleClicked.connect(self._on_double_click)
         self._list.itemSelectionChanged.connect(self._on_selection_changed)
         layout.addWidget(self._list, stretch=1)
 
-        # Нижняя строка
+        # Нижняя строка кнопок
         bottom = QHBoxLayout()
         bottom.setSpacing(6)
 
@@ -63,6 +256,12 @@ class HistoryWindow(QDialog):
         self._delete_btn.setEnabled(False)
         self._delete_btn.clicked.connect(self._on_delete_selected)
         bottom.addWidget(self._delete_btn)
+
+        self._compare_btn = QPushButton("Сравнить")
+        self._compare_btn.setEnabled(False)
+        self._compare_btn.setToolTip("Выберите ровно 2 записи для сравнения")
+        self._compare_btn.clicked.connect(self._on_compare)
+        bottom.addWidget(self._compare_btn)
 
         self._export_btn = QPushButton("Экспорт…")
         self._export_btn.setEnabled(False)
@@ -97,20 +296,24 @@ class HistoryWindow(QDialog):
             trans_p = entry.translated[:45] + "…" if len(entry.translated) > 45 else entry.translated
             lang_tag = f"[{entry.source_lang}→{entry.target_lang}]  " if entry.source_lang else ""
             item = QListWidgetItem(f"{lang_tag}{orig_p}  →  {trans_p}")
-            item.setData(Qt.ItemDataRole.UserRole, entry)   # полный HistoryEntry
+            item.setData(Qt.ItemDataRole.UserRole, entry)
             item.setToolTip(f"{entry.original}\n\n{entry.translated}")
             self._list.addItem(item)
 
         self._filter(self._search.text())
 
     def _filter(self, text: str) -> None:
-        text_lower = text.lower()
+        query = text.lower().strip()
+        self._delegate.set_query(query)
+        # Не скрываем — только подсвечиваем совпадения / приглушаем несовпадения
         for i in range(self._list.count()):
-            item = self._list.item(i)
-            item.setHidden(bool(text_lower) and text_lower not in item.text().lower())
+            self._list.item(i).setHidden(False)
+        self._list.viewport().update()
 
     def _on_selection_changed(self) -> None:
-        self._delete_btn.setEnabled(bool(self._list.selectedItems()))
+        n = len(self._list.selectedItems())
+        self._delete_btn.setEnabled(n > 0)
+        self._compare_btn.setEnabled(n == 2)
 
     def _on_double_click(self, item: QListWidgetItem) -> None:
         entry = item.data(Qt.ItemDataRole.UserRole)
@@ -130,6 +333,17 @@ class HistoryWindow(QDialog):
         self._history.save()
         self.populate()
 
+    def _on_compare(self) -> None:
+        selected = self._list.selectedItems()
+        if len(selected) != 2:
+            return
+        e1 = selected[0].data(Qt.ItemDataRole.UserRole)
+        e2 = selected[1].data(Qt.ItemDataRole.UserRole)
+        if not (isinstance(e1, HistoryEntry) and isinstance(e2, HistoryEntry)):
+            return
+        dlg = CompareDialog(e1, e2, theme=self._theme, parent=self)
+        dlg.exec()
+
     def _on_clear(self) -> None:
         self._history.clear()
         self._history.save()
@@ -143,11 +357,8 @@ class HistoryWindow(QDialog):
         entries = self._history.entries
         if not entries:
             return
-        path, selected_filter = QFileDialog.getSaveFileName(
-            self,
-            "Экспорт истории",
-            "history",
-            "CSV (*.csv);;Текст (*.txt)",
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Экспорт истории", "history", "CSV (*.csv);;Текст (*.txt)",
         )
         if not path:
             return
@@ -182,9 +393,16 @@ class HistoryWindow(QDialog):
     # ------------------------------------------------------------------
 
     def _apply_theme(self, theme: str) -> None:
+        self._theme = theme
         from src.ui.popup import _THEMES
         c = _THEMES.get(theme, _THEMES["dark"])
         bg = c["bg"].name()
+        # Передаём цвета делегату подсветки
+        self._delegate.set_colors(
+            hl_bg=c["blue"],
+            hl_fg=bg,
+            dim_fg=c["subtext"],
+        )
         self.setStyleSheet(f"""
             QDialog {{
                 background: {bg};

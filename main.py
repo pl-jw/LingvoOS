@@ -327,6 +327,11 @@ def main() -> int:
     tray_menu.addSeparator()
     tray_menu.addAction("Выход").triggered.connect(app.quit)
 
+    def on_tray_activated(reason: QSystemTrayIcon.ActivationReason) -> None:
+        if reason == QSystemTrayIcon.ActivationReason.Trigger:
+            open_history_window()
+
+    tray.activated.connect(on_tray_activated)
     tray.setContextMenu(tray_menu)
     tray.show()
 

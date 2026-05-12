@@ -1,28 +1,26 @@
 """
-Тесты HistoryWindow.
+Тесты HistoryWindow, _HighlightDelegate и CompareDialog.
 
 ОБУЧЕНИЕ:
-- HistoryWindow — QDialog с поиском, удалением выбранных, экспортом и очисткой.
-- entry_selected — сигнал (original, translated) при двойном клике.
-- UserRole теперь хранит полный HistoryEntry (а не tuple), чтобы поддерживать удаление.
-- _on_clear() / _on_delete_selected() вызывают save(); патчим save(), чтобы не писать на диск.
+- _HighlightDelegate._highlighted_html() — чистая функция, тестируется без Qt.
+- CompareDialog — QDialog с двумя панелями; ищем QLabel через findChildren().
+- UserRole хранит полный HistoryEntry (не tuple) для поддержки удаления/сравнения.
+- Фильтр больше не скрывает элементы — только обновляет делегат для подсветки.
 - scope="session" для qapp: Qt-приложение создаётся один раз на весь запуск pytest.
 """
 import csv
-import io
 import pytest
 from pathlib import Path
-from unittest.mock import patch, MagicMock
-from PyQt6.QtWidgets import QApplication
+from unittest.mock import patch
+from PyQt6.QtWidgets import QApplication, QLabel
 from PyQt6.QtCore import Qt
 
-from src.ui.history_window import HistoryWindow
+from src.ui.history_window import HistoryWindow, _HighlightDelegate, CompareDialog
 from src.core.history import TranslationHistory, HistoryEntry
 
 
 @pytest.fixture(scope="session")
 def qapp():
-    """Один QApplication на всю сессию тестов."""
     return QApplication.instance() or QApplication([])
 
 
@@ -44,7 +42,60 @@ def two_entries():
 
 
 # ---------------------------------------------------------------------------
-# Начальное состояние
+# _HighlightDelegate — чистые юнит-тесты (без Qt виджетов)
+# ---------------------------------------------------------------------------
+
+def test_highlighted_html_wraps_single_match() -> None:
+    d = _HighlightDelegate()
+    d.set_query("world")
+    result = d._highlighted_html("hello world today")
+    assert '<span' in result
+    assert 'world' in result
+    assert 'hello' in result
+
+
+def test_highlighted_html_no_match_returns_plain() -> None:
+    d = _HighlightDelegate()
+    d.set_query("xyz")
+    result = d._highlighted_html("hello world")
+    assert '<span' not in result
+    assert 'hello world' in result
+
+
+def test_highlighted_html_multiple_matches() -> None:
+    d = _HighlightDelegate()
+    d.set_query("a")
+    result = d._highlighted_html("banana")
+    assert result.count("<span") == 3   # b[a]n[a]n[a]
+
+
+def test_highlighted_html_escapes_html_chars() -> None:
+    d = _HighlightDelegate()
+    d.set_query("a")
+    result = d._highlighted_html("<a>")
+    assert "&lt;" in result
+    assert "&gt;" in result
+
+
+def test_highlighted_html_empty_query_no_spans() -> None:
+    d = _HighlightDelegate()
+    d.set_query("")
+    result = d._highlighted_html("hello")
+    assert result == "hello"
+
+
+def test_highlighted_html_case_insensitive_match() -> None:
+    """set_query сохраняет lowercase; _highlighted_html ищет по lowercase text."""
+    d = _HighlightDelegate()
+    d.set_query("WORLD")   # set_query делает lower()
+    result = d._highlighted_html("Hello World")
+    # "World" должно быть обёрнуто в span (ищем "world" в "hello world")
+    assert "<span" in result
+    assert "World" in result   # исходный регистр сохраняется в тексте
+
+
+# ---------------------------------------------------------------------------
+# HistoryWindow — начальное состояние
 # ---------------------------------------------------------------------------
 
 def test_empty_list_when_no_entries(qapp, empty_history) -> None:
@@ -70,6 +121,11 @@ def test_export_button_disabled_when_empty(qapp, empty_history) -> None:
 def test_delete_button_disabled_initially(qapp, two_entries) -> None:
     w = HistoryWindow(two_entries)
     assert not w._delete_btn.isEnabled()
+
+
+def test_compare_button_disabled_initially(qapp, two_entries) -> None:
+    w = HistoryWindow(two_entries)
+    assert not w._compare_btn.isEnabled()
 
 
 def test_list_populated_with_entries(qapp, two_entries) -> None:
@@ -99,7 +155,7 @@ def test_export_button_enabled_when_entries_exist(qapp, two_entries) -> None:
 def test_item_text_contains_original(qapp, two_entries) -> None:
     w = HistoryWindow(two_entries)
     texts = [w._list.item(i).text() for i in range(w._list.count())]
-    assert any("world" in t for t in texts)   # последний добавленный — первый
+    assert any("world" in t for t in texts)
 
 
 def test_item_tooltip_contains_full_text(qapp) -> None:
@@ -111,37 +167,35 @@ def test_item_tooltip_contains_full_text(qapp) -> None:
 
 
 def test_item_stores_history_entry(qapp, two_entries) -> None:
-    """UserRole теперь хранит полный HistoryEntry, не tuple."""
     w = HistoryWindow(two_entries)
     data = w._list.item(0).data(Qt.ItemDataRole.UserRole)
     assert isinstance(data, HistoryEntry)
-    assert data.original == "world"   # последний добавленный
+    assert data.original == "world"
 
 
 # ---------------------------------------------------------------------------
-# Фильтр поиска
+# Фильтр — подсветка (не скрывает)
 # ---------------------------------------------------------------------------
 
-def test_filter_hides_non_matching_items(qapp, two_entries) -> None:
+def test_filter_does_not_hide_items(qapp, two_entries) -> None:
+    """Новый фильтр не скрывает несовпадающие элементы, только обновляет делегат."""
     w = HistoryWindow(two_entries)
     w._search.setText("world")
-    assert not w._list.item(0).isHidden()
-    assert w._list.item(1).isHidden()
-
-
-def test_filter_case_insensitive(qapp, two_entries) -> None:
-    w = HistoryWindow(two_entries)
-    w._search.setText("WORLD")
-    assert not w._list.item(0).isHidden()
-    assert w._list.item(1).isHidden()
-
-
-def test_filter_empty_shows_all(qapp, two_entries) -> None:
-    w = HistoryWindow(two_entries)
-    w._search.setText("world")
-    w._search.setText("")
     for i in range(w._list.count()):
         assert not w._list.item(i).isHidden()
+
+
+def test_filter_updates_delegate_query(qapp, two_entries) -> None:
+    w = HistoryWindow(two_entries)
+    w._search.setText("hello")
+    assert w._delegate._query == "hello"
+
+
+def test_filter_clears_delegate_on_empty(qapp, two_entries) -> None:
+    w = HistoryWindow(two_entries)
+    w._search.setText("hello")
+    w._search.setText("")
+    assert w._delegate._query == ""
 
 
 # ---------------------------------------------------------------------------
@@ -158,25 +212,36 @@ def test_double_click_emits_entry_selected(qapp) -> None:
 
 
 def test_double_click_no_data_does_not_emit(qapp) -> None:
-    """Элемент без UserRole-данных не вызывает emit."""
     from PyQt6.QtWidgets import QListWidgetItem
     h = _make_history(("hello", "Привет"))
     w = HistoryWindow(h)
     received: list = []
     w.entry_selected.connect(lambda o, t: received.append((o, t)))
-    empty_item = QListWidgetItem("no data")
-    w._on_double_click(empty_item)
+    w._on_double_click(QListWidgetItem("no data"))
     assert received == []
 
 
 # ---------------------------------------------------------------------------
-# Удаление выбранных записей
+# Кнопки выбора: delete и compare
 # ---------------------------------------------------------------------------
 
 def test_delete_button_enabled_after_selection(qapp, two_entries) -> None:
     w = HistoryWindow(two_entries)
     w._list.item(0).setSelected(True)
     assert w._delete_btn.isEnabled()
+
+
+def test_compare_button_enabled_when_exactly_two_selected(qapp, two_entries) -> None:
+    w = HistoryWindow(two_entries)
+    w._list.item(0).setSelected(True)
+    w._list.item(1).setSelected(True)
+    assert w._compare_btn.isEnabled()
+
+
+def test_compare_button_disabled_when_one_selected(qapp, two_entries) -> None:
+    w = HistoryWindow(two_entries)
+    w._list.item(0).setSelected(True)
+    assert not w._compare_btn.isEnabled()
 
 
 def test_delete_button_disabled_after_deselect(qapp, two_entries) -> None:
@@ -186,11 +251,15 @@ def test_delete_button_disabled_after_deselect(qapp, two_entries) -> None:
     assert not w._delete_btn.isEnabled()
 
 
+# ---------------------------------------------------------------------------
+# Удаление выбранных
+# ---------------------------------------------------------------------------
+
 def test_delete_selected_removes_item(qapp) -> None:
     h = _make_history(("hello", "Привет"), ("world", "Мир"))
     with patch.object(h, "save"):
         w = HistoryWindow(h)
-        w._list.item(0).setSelected(True)   # "world" (первый = свежий)
+        w._list.item(0).setSelected(True)
         w._on_delete_selected()
     assert w._list.count() == 1
     assert w._list.item(0).data(Qt.ItemDataRole.UserRole).original == "hello"
@@ -208,7 +277,7 @@ def test_delete_selected_updates_count_label(qapp) -> None:
 def test_delete_selected_empty_selection_is_noop(qapp, two_entries) -> None:
     with patch.object(two_entries, "save"):
         w = HistoryWindow(two_entries)
-        w._on_delete_selected()   # ничего не выбрано
+        w._on_delete_selected()
     assert w._list.count() == 2
 
 
@@ -235,6 +304,36 @@ def test_clear_updates_count_label(qapp, two_entries) -> None:
         w = HistoryWindow(two_entries)
         w._on_clear()
     assert "0" in w._count_label.text()
+
+
+# ---------------------------------------------------------------------------
+# CompareDialog
+# ---------------------------------------------------------------------------
+
+def test_compare_dialog_shows_both_originals(qapp) -> None:
+    e1 = HistoryEntry("hello", "Привет", source_lang="EN", target_lang="RU")
+    e2 = HistoryEntry("hello", "Hallo",  source_lang="EN", target_lang="DE")
+    dlg = CompareDialog(e1, e2)
+    texts = [lbl.text() for lbl in dlg.findChildren(QLabel)]
+    assert any("hello" in t for t in texts)
+
+
+def test_compare_dialog_shows_both_translations(qapp) -> None:
+    e1 = HistoryEntry("hello", "Привет")
+    e2 = HistoryEntry("hello", "Hallo")
+    dlg = CompareDialog(e1, e2)
+    texts = [lbl.text() for lbl in dlg.findChildren(QLabel)]
+    assert any("Привет" in t for t in texts)
+    assert any("Hallo" in t for t in texts)
+
+
+def test_compare_dialog_shows_lang_tags(qapp) -> None:
+    e1 = HistoryEntry("hi", "Привет", source_lang="EN", target_lang="RU")
+    e2 = HistoryEntry("hi", "Hallo",  source_lang="EN", target_lang="DE")
+    dlg = CompareDialog(e1, e2)
+    texts = [lbl.text() for lbl in dlg.findChildren(QLabel)]
+    assert any("RU" in t for t in texts)
+    assert any("DE" in t for t in texts)
 
 
 # ---------------------------------------------------------------------------
@@ -268,14 +367,14 @@ def test_export_txt_writes_entries(tmp_path: Path) -> None:
 
 def test_export_txt_no_lang_tag_when_empty(tmp_path: Path) -> None:
     path = str(tmp_path / "out.txt")
-    entries = [HistoryEntry("hello", "привет")]   # нет source_lang
+    entries = [HistoryEntry("hello", "привет")]
     HistoryWindow._export_txt(path, entries)
     content = open(path, encoding="utf-8").read()
     assert "->" not in content
 
 
 # ---------------------------------------------------------------------------
-# populate() — обновление после внешних изменений
+# populate() — обновление
 # ---------------------------------------------------------------------------
 
 def test_populate_updates_after_new_entry(qapp) -> None:
