@@ -24,7 +24,7 @@ from loguru import logger
 from src.config import settings
 from src.utils.logger import setup_logger
 from src.ui.popup import TranslationPopup
-from src.core.capture import CaptureService
+from src.core.capture import CaptureService, SelectionCaptureService
 from src.core.translator import Translator, TranslationResult
 from src.core.phonetics import Phonetics
 from src.core.tts import TTS, init_pygame_mixer
@@ -239,6 +239,11 @@ def main() -> int:
         logger.info(f"Хоткей: {app_settings.hotkey}")
 
     hotkey_group.triggered.connect(on_hotkey_changed)
+
+    # ── Переводить выделение ──
+    sel_action = tray_menu.addAction("Переводить выделение (Space+drag)")
+    sel_action.setCheckable(True)
+    sel_action.setChecked(app_settings.selection_translate)
 
     # ── Закрыть через… ──
     close_menu  = tray_menu.addMenu("Закрыть через…")
@@ -557,10 +562,24 @@ def main() -> int:
 
     _start_capture(app_settings.hotkey)
 
+    # --- Захват по выделению ---
+    sel_capture = SelectionCaptureService()
+    sel_capture.on_capture(capture_bridge.text_captured.emit)
+    sel_capture.enabled = app_settings.selection_translate
+    sel_capture.start()
+
+    def on_sel_toggle(checked: bool) -> None:
+        app_settings.selection_translate = checked
+        app_settings.save()
+        sel_capture.enabled = checked
+
+    sel_action.triggered.connect(on_sel_toggle)
+
     def on_quit() -> None:
         logger.info("Shutting down...")
         if _capture:
             _capture[0].stop()
+        sel_capture.stop()
         tts.stop()
         executor.shutdown(wait=False, cancel_futures=True)
 
