@@ -33,7 +33,7 @@ from src.core.stats import TranslationStats
 from src.core.autostart import is_autostart_enabled, set_autostart
 from src.core.app_settings import (
     AppSettings, LANGUAGES, TTS_VOICES, LANG_VOICES, THEMES, SRC_VOICES, LOADING_WORDS,
-    HOTKEYS,
+    HOTKEYS, CLOSE_TIMEOUTS,
 )
 
 
@@ -240,6 +240,24 @@ def main() -> int:
 
     hotkey_group.triggered.connect(on_hotkey_changed)
 
+    # ── Закрыть через… ──
+    close_menu  = tray_menu.addMenu("Закрыть через…")
+    close_group = QActionGroup(close_menu)
+    close_group.setExclusive(True)
+    for timeout_val, timeout_label in CLOSE_TIMEOUTS:
+        act = close_menu.addAction(timeout_label)
+        act.setCheckable(True)
+        act.setChecked(timeout_val == app_settings.popup_close_timeout)
+        act.setData(timeout_val)
+        close_group.addAction(act)
+
+    def on_close_timeout_changed(action) -> None:
+        app_settings.popup_close_timeout = action.data()
+        app_settings.save()
+        logger.info(f"Таймаут закрытия: {app_settings.popup_close_timeout} с")
+
+    close_group.triggered.connect(on_close_timeout_changed)
+
     # ── Шрифты ──
     def open_font_settings() -> None:
         from PyQt6.QtWidgets import QDialog
@@ -394,6 +412,7 @@ def main() -> int:
             translated=trans.translated_text,
             ipa=result.ipa,
         )
+        popup.arm_close_timer(app_settings.popup_close_timeout)
         if not trans.is_error:
             history.add(
                 trans.source_text, trans.translated_text,
