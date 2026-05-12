@@ -384,3 +384,76 @@ def test_populate_updates_after_new_entry(qapp) -> None:
     h.add("world", "Мир")
     w.populate()
     assert w._list.count() == 2
+
+
+# ---------------------------------------------------------------------------
+# Избранное
+# ---------------------------------------------------------------------------
+
+def test_fav_btn_enabled_on_single_select(qapp, two_entries) -> None:
+    """_fav_btn включается при выборе ровно одного элемента."""
+    with patch.object(two_entries, 'save'):
+        w = HistoryWindow(two_entries)
+        assert not w._fav_btn.isEnabled()
+        w._list.setCurrentRow(0)
+        assert w._fav_btn.isEnabled()
+
+
+def test_fav_btn_disabled_on_multi_select(qapp, two_entries) -> None:
+    """_fav_btn выключается при выборе двух и более элементов."""
+    with patch.object(two_entries, 'save'):
+        w = HistoryWindow(two_entries)
+        w._list.item(0).setSelected(True)
+        w._list.item(1).setSelected(True)
+        assert not w._fav_btn.isEnabled()
+
+
+def test_fav_btn_toggles_favorite(qapp, two_entries) -> None:
+    """Клик по _fav_btn помечает запись как избранную."""
+    with patch.object(two_entries, 'save'):
+        w = HistoryWindow(two_entries)
+        w._list.setCurrentRow(0)
+        assert not two_entries.entries[0].is_favorite
+        w._fav_btn.click()
+        assert two_entries.entries[0].is_favorite
+
+
+def test_fav_filter_hides_non_favorites(qapp, two_entries) -> None:
+    """После клика ★-кнопки скрываются записи без is_favorite=True."""
+    with patch.object(two_entries, 'save'):
+        w = HistoryWindow(two_entries)
+        w._list.setCurrentRow(0)
+        w._fav_btn.click()
+        w._fav_filter_btn.click()
+        visible = [
+            w._list.item(i)
+            for i in range(w._list.count())
+            if not w._list.item(i).isHidden()
+        ]
+        assert len(visible) == 1
+        entry = visible[0].data(Qt.ItemDataRole.UserRole)
+        assert entry.is_favorite
+
+
+def test_fav_filter_shows_all_when_off(qapp, two_entries) -> None:
+    """Выключение ★-фильтра показывает все записи снова."""
+    with patch.object(two_entries, 'save'):
+        w = HistoryWindow(two_entries)
+        w._fav_filter_btn.click()   # on
+        w._fav_filter_btn.click()   # off
+        hidden = [
+            w._list.item(i)
+            for i in range(w._list.count())
+            if w._list.item(i).isHidden()
+        ]
+        assert len(hidden) == 0
+
+
+def test_context_menu_toggle_favorite(qapp, two_entries) -> None:
+    """_toggle_favorite() помечает запись как избранную."""
+    with patch.object(two_entries, 'save'):
+        w = HistoryWindow(two_entries)
+        entry = two_entries.entries[0]
+        assert not entry.is_favorite
+        w._toggle_favorite(entry)
+        assert two_entries.entries[0].is_favorite

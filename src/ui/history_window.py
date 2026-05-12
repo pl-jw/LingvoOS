@@ -9,6 +9,8 @@
   способ рендерить rich-text в произвольном прямоугольнике.
 - html.escape() обязателен перед вставкой пользовательского текста в HTML —
   иначе символы <, >, & ломают разметку.
+- editorEvent() + isinstance(event, QMouseEvent) — реакция на клик по области
+  звезды внутри делегата без лишних зависимостей.
 """
 import csv
 import html as html_module
@@ -16,28 +18,34 @@ import html as html_module
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QFrame,
     QListWidget, QListWidgetItem, QAbstractItemView, QLineEdit,
-    QPushButton, QLabel, QFileDialog, QMessageBox,
+    QPushButton, QLabel, QFileDialog, QMessageBox, QMenu,
     QStyledItemDelegate, QStyle, QApplication,
 )
-from PyQt6.QtCore import Qt, QRectF, pyqtSignal
-from PyQt6.QtGui import QTextDocument
+from PyQt6.QtCore import Qt, QRectF, QRect, QEvent, pyqtSignal
+from PyQt6.QtGui import QTextDocument, QPen, QColor, QMouseEvent
 
 from src.core.history import HistoryEntry
 
 
+_STAR_W = 28   # ширина колонки со звездой в делегате
+
+
 # ---------------------------------------------------------------------------
-# Делегат подсветки совпадений поиска
+# Делегат подсветки совпадений поиска + звезда избранного
 # ---------------------------------------------------------------------------
 
 class _HighlightDelegate(QStyledItemDelegate):
-    """Рисует текст item с HTML-подсветкой совпадений и приглушением несовпадений."""
+    """Рисует текст item с HTML-подсветкой совпадений и звездой избранного."""
+
+    favorite_toggled = pyqtSignal(object)   # передаёт HistoryEntry
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self._query  = ""
-        self._hl_bg  = "#89B4FA"   # синий (Catppuccin blue)
-        self._hl_fg  = "#1E1E2E"   # фон темы (тёмный текст на синем)
-        self._dim_fg = "#585B70"   # subtext — приглушённый цвет
+        self._query      = ""
+        self._hl_bg      = "#89B4FA"   # синий (Catppuccin blue)
+        self._hl_fg      = "#1E1E2E"   # фон темы (тёмный текст на синем)
+        self._dim_fg     = "#585B70"   # subtext — приглушённый цвет
+        self._star_active = "#F9E2AF"  # gold (Catppuccin yellow)
 
     def set_colors(self, hl_bg: str, hl_fg: str, dim_fg: str) -> None:
         self._hl_bg  = hl_bg
@@ -50,35 +58,76 @@ class _HighlightDelegate(QStyledItemDelegate):
     def paint(self, painter, option, index) -> None:
         self.initStyleOption(option, index)
         is_selected = bool(option.state & QStyle.StateFlag.State_Selected)
-
-        # Выделенные элементы и пустой запрос — стандартная отрисовка
-        if not self._query or is_selected:
-            super().paint(painter, option, index)
-            return
-
+        entry = index.data(Qt.ItemDataRole.UserRole)
         text = option.text
 
-        # Рисуем только фон (убираем текст из option, чтобы drawControl не дублировал)
+        # Рисуем фон (убираем текст из option, чтобы drawControl не дублировал)
         option.text = ""
         style = option.widget.style() if option.widget else QApplication.style()
         style.drawControl(QStyle.ControlElement.CE_ItemViewItem, option, painter, option.widget)
 
-        # Строим HTML
-        has_match = self._query in text.lower()
-        display_html = (
-            self._highlighted_html(text)
-            if has_match
-            else f'<span style="color:{self._dim_fg}">{html_module.escape(text)}</span>'
+        # Рисуем текст
+        if self._query and not is_selected:
+            has_match = self._query in text.lower()
+            display_html = (
+                self._highlighted_html(text)
+                if has_match
+                else f'<span style="color:{self._dim_fg}">{html_module.escape(text)}</span>'
+            )
+            doc = QTextDocument()
+            doc.setDefaultFont(option.font)
+            doc.setHtml(display_html)
+            painter.save()
+            painter.translate(option.rect.left() + 9, option.rect.top() + 4)
+            doc.drawContents(
+                painter,
+                QRectF(0, 0, option.rect.width() - _STAR_W - 18, option.rect.height()),
+            )
+            painter.restore()
+        else:
+            text_rect = QRect(
+                option.rect.left() + 9, option.rect.top(),
+                option.rect.width() - _STAR_W - 18, option.rect.height(),
+            )
+            painter.save()
+            if is_selected:
+                painter.setPen(QPen(option.palette.highlightedText().color()))
+            else:
+                painter.setPen(QPen(option.palette.text().color()))
+            painter.setFont(option.font)
+            painter.drawText(text_rect, Qt.AlignmentFlag.AlignVCenter, text)
+            painter.restore()
+
+        # Рисуем звезду
+        is_fav = isinstance(entry, HistoryEntry) and entry.is_favorite
+        star_char  = "★" if is_fav else "☆"
+        star_color = self._star_active if is_fav else self._dim_fg
+        star_rect  = QRect(
+            option.rect.right() - _STAR_W, option.rect.top(),
+            _STAR_W, option.rect.height(),
         )
-
-        doc = QTextDocument()
-        doc.setDefaultFont(option.font)
-        doc.setHtml(display_html)
-
         painter.save()
-        painter.translate(option.rect.left() + 9, option.rect.top() + 4)
-        doc.drawContents(painter, QRectF(0, 0, option.rect.width() - 18, option.rect.height()))
+        painter.setPen(QPen(QColor(star_color)))
+        painter.drawText(star_rect, Qt.AlignmentFlag.AlignCenter, star_char)
         painter.restore()
+
+    def editorEvent(self, event, model, option, index) -> bool:
+        if not isinstance(event, QMouseEvent):
+            return False
+        if event.type() != QEvent.Type.MouseButtonRelease:
+            return False
+        if event.button() != Qt.MouseButton.LeftButton:
+            return False
+        star_rect = QRect(
+            option.rect.right() - _STAR_W, option.rect.top(),
+            _STAR_W, option.rect.height(),
+        )
+        if star_rect.contains(event.position().toPoint()):
+            entry = index.data(Qt.ItemDataRole.UserRole)
+            if isinstance(entry, HistoryEntry):
+                self.favorite_toggled.emit(entry)
+                return True
+        return False
 
     def _highlighted_html(self, text: str) -> str:
         """Оборачивает все вхождения self._query в <span> с цветом подсветки."""
@@ -202,7 +251,7 @@ class CompareDialog(QDialog):
 # ---------------------------------------------------------------------------
 
 class HistoryWindow(QDialog):
-    """Окно истории: поиск с подсветкой, удаление выбранных, сравнение, экспорт."""
+    """Окно истории: поиск с подсветкой, удаление выбранных, сравнение, экспорт, избранное."""
 
     entry_selected = pyqtSignal(str, str)   # original, translated
 
@@ -215,7 +264,9 @@ class HistoryWindow(QDialog):
         self._history = history
         self._theme   = theme
         self._delegate = _HighlightDelegate(self)
+        self._show_only_favorites: bool = False
         self._build_ui()
+        self._delegate.favorite_toggled.connect(self._toggle_favorite)
         self._apply_theme(theme)
         self.populate()
 
@@ -228,11 +279,22 @@ class HistoryWindow(QDialog):
         layout.setSpacing(8)
         layout.setContentsMargins(12, 12, 12, 12)
 
-        # Поиск
+        # Строка поиска + кнопка фильтра избранных
+        search_row = QHBoxLayout()
+        search_row.setSpacing(6)
         self._search = QLineEdit()
         self._search.setPlaceholderText("Поиск по тексту... (подсвечивает совпадения)")
         self._search.textChanged.connect(self._filter)
-        layout.addWidget(self._search)
+        search_row.addWidget(self._search, stretch=1)
+
+        self._fav_filter_btn = QPushButton("★")
+        self._fav_filter_btn.setObjectName("fav_filter_btn")
+        self._fav_filter_btn.setCheckable(True)
+        self._fav_filter_btn.setFixedWidth(36)
+        self._fav_filter_btn.setToolTip("Показать только избранные")
+        self._fav_filter_btn.clicked.connect(self._on_fav_filter_clicked)
+        search_row.addWidget(self._fav_filter_btn)
+        layout.addLayout(search_row)
 
         # Список — множественный выбор
         self._list = QListWidget()
@@ -242,6 +304,8 @@ class HistoryWindow(QDialog):
         self._list.setItemDelegate(self._delegate)
         self._list.itemDoubleClicked.connect(self._on_double_click)
         self._list.itemSelectionChanged.connect(self._on_selection_changed)
+        self._list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self._list.customContextMenuRequested.connect(self._on_context_menu)
         layout.addWidget(self._list, stretch=1)
 
         # Нижняя строка кнопок
@@ -251,6 +315,13 @@ class HistoryWindow(QDialog):
         self._count_label = QLabel("")
         bottom.addWidget(self._count_label)
         bottom.addStretch()
+
+        self._fav_btn = QPushButton("★")
+        self._fav_btn.setEnabled(False)
+        self._fav_btn.setFixedWidth(36)
+        self._fav_btn.setToolTip("Добавить / убрать из избранного")
+        self._fav_btn.clicked.connect(self._on_fav_btn_clicked)
+        bottom.addWidget(self._fav_btn)
 
         self._delete_btn = QPushButton("Удалить выбранные")
         self._delete_btn.setEnabled(False)
@@ -305,15 +376,21 @@ class HistoryWindow(QDialog):
     def _filter(self, text: str) -> None:
         query = text.lower().strip()
         self._delegate.set_query(query)
-        # Не скрываем — только подсвечиваем совпадения / приглушаем несовпадения
         for i in range(self._list.count()):
-            self._list.item(i).setHidden(False)
+            item = self._list.item(i)
+            if self._show_only_favorites:
+                entry = item.data(Qt.ItemDataRole.UserRole)
+                is_fav = isinstance(entry, HistoryEntry) and entry.is_favorite
+                item.setHidden(not is_fav)
+            else:
+                item.setHidden(False)
         self._list.viewport().update()
 
     def _on_selection_changed(self) -> None:
         n = len(self._list.selectedItems())
         self._delete_btn.setEnabled(n > 0)
         self._compare_btn.setEnabled(n == 2)
+        self._fav_btn.setEnabled(n == 1)
 
     def _on_double_click(self, item: QListWidgetItem) -> None:
         entry = item.data(Qt.ItemDataRole.UserRole)
@@ -348,6 +425,40 @@ class HistoryWindow(QDialog):
         self._history.clear()
         self._history.save()
         self.populate()
+
+    # ------------------------------------------------------------------
+    # Избранное
+    # ------------------------------------------------------------------
+
+    def _toggle_favorite(self, entry: HistoryEntry) -> None:
+        self._history.toggle_favorite(entry)
+        self._history.save()
+        self.populate()
+
+    def _on_fav_btn_clicked(self) -> None:
+        item = self._list.currentItem()
+        if item is None:
+            return
+        entry = item.data(Qt.ItemDataRole.UserRole)
+        if isinstance(entry, HistoryEntry):
+            self._toggle_favorite(entry)
+
+    def _on_fav_filter_clicked(self) -> None:
+        self._show_only_favorites = self._fav_filter_btn.isChecked()
+        self._filter(self._search.text())
+
+    def _on_context_menu(self, pos) -> None:
+        item = self._list.itemAt(pos)
+        if item is None:
+            return
+        entry = item.data(Qt.ItemDataRole.UserRole)
+        if not isinstance(entry, HistoryEntry):
+            return
+        menu = QMenu(self)
+        label = "☆ Убрать из избранного" if entry.is_favorite else "★ В избранное"
+        action = menu.addAction(label)
+        action.triggered.connect(lambda: self._toggle_favorite(entry))
+        menu.exec(self._list.mapToGlobal(pos))
 
     # ------------------------------------------------------------------
     # Экспорт
@@ -397,7 +508,6 @@ class HistoryWindow(QDialog):
         from src.ui.popup import _THEMES
         c = _THEMES.get(theme, _THEMES["dark"])
         bg = c["bg"].name()
-        # Передаём цвета делегату подсветки
         self._delegate.set_colors(
             hl_bg=c["blue"],
             hl_fg=bg,
@@ -440,6 +550,10 @@ class HistoryWindow(QDialog):
             QPushButton:hover   {{ background: {c['hover']}; }}
             QPushButton:pressed {{ background: {c['pressed']}; }}
             QPushButton:disabled {{ color: {c['subtext']}; }}
+            QPushButton#fav_filter_btn:checked {{
+                color: #F9E2AF;
+                border-color: #F9E2AF;
+            }}
             QScrollBar:vertical {{
                 background: transparent; width: 6px; margin: 0;
             }}
