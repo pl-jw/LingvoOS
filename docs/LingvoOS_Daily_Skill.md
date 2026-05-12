@@ -784,3 +784,50 @@
 - `QPushButton.setCheckable(True)` + `isChecked()` — кнопка-переключатель. `:checked` в stylesheet — состояние. Удобно для фильтров (вкл/выкл).
 
 > Подробный разбор: `docs/learning_notes/day_16_fade_autoclose_favorites.md`
+
+---
+
+## DAY 17 — TTS pause/resume + auto-translate on selection ✅
+
+**Дата:** 2026-05-12
+
+**Что сделано:**
+- [x] `src/core/tts.py` — поддержка паузы:
+  - `self._paused = False` в `__init__`
+  - `pause()` — `pygame.mixer.music.pause()` + флаг
+  - `unpause()` — `pygame.mixer.music.unpause()` + сброс флага
+  - `stop()` — дополнительно сбрасывает `_paused` и вызывает `unpause()` перед остановкой
+  - `play()` loop: `while not _stopped and (get_busy() or _paused)` — держит цикл живым при паузе
+- [x] `src/ui/popup.py` — state machine для кнопок озвучки:
+  - `_src_state`, `_tgt_state`: `"idle"` | `"playing"` | `"paused"`
+  - `set_src_pause_callback`, `set_src_unpause_callback` и аналоги для tgt
+  - `_lang_tag(label)` — статический хелпер: `"▶ EN"` → `"EN"`
+  - `_on_src_clicked()` / `_on_tgt_clicked()` — state machine: idle→playing (⏸), playing→paused (▶), paused→playing (⏸)
+  - `enable_src_button()` / `enable_tgt_button()` — сбрасывают state в idle
+  - `start_loading()` — сбрасывает оба state в idle
+- [x] `main.py` — wiring пауз:
+  - `on_src_audio_ready` и `on_tgt_audio_ready` теперь регистрируют `pause`/`unpause` callbacks через `tts.pause` / `tts.unpause`
+- [x] `src/core/capture.py` — `SelectionCaptureService`:
+  - `pynput.mouse.Listener` отслеживает нажатие/отпускание левой кнопки
+  - `pynput.keyboard.Listener` отслеживает нажатые клавиши (set `_pressed`)
+  - Drag threshold: 5px (`dx²+dy² < 25`)
+  - Space + drag → `_read_selection()`: сохранить буфер → Ctrl+C → прочитать → восстановить буфер
+  - `self.enabled: bool = False` — включается через тумблер в трее
+- [x] `src/core/app_settings.py` — `selection_translate: bool = False`
+- [x] `main.py` — тумблер «Переводить выделение (Space+drag)» в меню трея, `sel_capture.start()` / `stop()` в `on_quit()`
+- [x] Тесты: +12 новых тестов (3 tts + 4 popup + 4 capture + 1 app_settings)
+- [x] **Итог:** `pytest` → **212/212 passed**
+
+**Что дальше (DAY 18):**
+- [ ] Настройки в отдельном диалоге (переместить из меню трея)
+- [ ] Улучшения UX: поддержка тёмного/светлого системного акцента
+- [ ] Автоперевод on selection — добавить порог длины текста и debounce
+
+**Что я узнал по Python (DAY 17):**
+- `pygame.mixer.music.get_busy()` возвращает `False` когда трек на паузе — не только когда остановлен. Для poll-loop паузы нужен дополнительный флаг: `while not stopped and (get_busy() or paused)`.
+- State machine паттерн для кнопки: `"idle"` → `"playing"` → `"paused"` → `"playing"` → `"idle"`. Каждый клик переключает состояние, текст кнопки визуализирует текущее состояние (▶/⏸).
+- `pynput.mouse.Listener(on_click=fn)` — `fn(x, y, button, pressed)` вызывается и при нажатии (`pressed=True`) и при отпускании (`pressed=False`). Нужно различать оба события.
+- Windows не имеет PRIMARY selection buffer (как Linux). Единственный способ захватить выделенный текст — Ctrl+C с сохранением/восстановлением буфера обмена.
+- `KeyCode.from_char('c')` vs `Key.ctrl` — для `Controller.press()` буквы передаются через `KeyCode.from_char()`, не как строка. `Key.ctrl` — enum для модификаторов.
+
+> Подробный разбор: `docs/learning_notes/day_17_tts_pause_selection_capture.md`
