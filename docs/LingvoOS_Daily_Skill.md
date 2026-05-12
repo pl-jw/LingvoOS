@@ -590,9 +590,9 @@
 - [x] **Итог:** `pytest` → **148/148 passed**
 
 **Что дальше (DAY 13):**
-- [ ] Экспорт истории в CSV/TXT из окна истории (кнопка «Экспорт…»)
-- [ ] Поддержка нескольких сразу выделенных записей в history window (Shift/Ctrl+клик) для массового удаления
-- [ ] Уведомление-тост в трее при каждом N-м переводе («Уже 100 переводов!»)
+- [x] Экспорт истории в CSV/TXT из окна истории (кнопка «Экспорт…»)
+- [x] Поддержка нескольких сразу выделенных записей в history window (Shift/Ctrl+клик) для массового удаления
+- [x] Уведомление-тост в трее при каждом N-м переводе («Уже 100 переводов!»)
 
 **Что я узнал по Python (DAY 12):**
 - `dataclasses.asdict()` рекурсивно конвертирует вложенные dataclass и dict в JSON-совместимый dict. Простой `dict` внутри `@dataclass` тоже сериализуется корректно.
@@ -601,3 +601,46 @@
 - Рефакторинг `_build_ui()` на приватные методы: каждый метод отвечает за одну зону UI. Принимает `root: QVBoxLayout` и добавляет в него свои виджеты. Никакого возвращаемого значения — только побочный эффект (добавление в layout) + сохранение `self._widget`.
 
 > Подробный разбор: `docs/learning_notes/day_12_stats_popup_refactor.md`
+
+---
+
+## DAY 13 — Экспорт истории + удаление выбранных + milestone-уведомления ✅
+
+**Дата:** 2026-05-12
+
+**Что сделано:**
+- [x] `src/core/history.py` — `remove_entries(entries_to_remove: set)`:
+  - Пересоздаёт deque, фильтруя переданное множество
+  - `HistoryEntry` — frozen dataclass, хешируемый → можно класть в `set`
+- [x] `src/ui/history_window.py` — расширен:
+  - `QAbstractItemView.SelectionMode.ExtendedSelection` — Shift/Ctrl+клик работает из коробки
+  - `UserRole` теперь хранит полный `HistoryEntry` (вместо tuple `(orig, trans)`) — нужен для идентификации при удалении
+  - `_delete_btn` — включается при выборе элементов (`itemSelectionChanged`), вызывает `remove_entries()` + `save()` + `populate()`
+  - `_export_btn` — включён когда история не пуста; `QFileDialog.getSaveFileName` с фильтром CSV/TXT
+  - `_export_csv()` — `csv.writer`, BOM-маркер (`utf-8-sig`) для открытия в Excel без перекодировки
+  - `_export_txt()` — блочный формат `--- N ---\n[lang]\noriginal\n\ntranslated\n\n`
+  - `_on_clear()` переименован в «Очистить всё», `_clear_btn` — всегда явно
+- [x] `main.py` — milestone-уведомления:
+  - `_MILESTONES = frozenset({10, 25, 50, 100, 250, 500, 1000})`
+  - После `stats.add()`: `total = sum(stats.lang_counts.values())`, если попали в milestone → `QTimer.singleShot(600, ...)` + `tray.showMessage`
+  - `default argument` в лямбде: `lambda t=total: ...` — фиксирует текущее значение total в замыкании
+- [x] Тесты — обновлены и расширены:
+  - `test_history.py`: 3 новых теста на `remove_entries` (удаление, порядок, пустое множество)
+  - `test_history_window.py`: обновлён `test_item_stores_history_entry` (теперь проверяет `HistoryEntry`, не tuple); добавлено 11 тестов: delete button state, delete removes item, delete updates label, noop при пустом выборе, export CSV header+rows, export TXT содержимое, export TXT без lang-тега
+- [x] **Итог:** `pytest` → **162/162 passed**
+
+**Что дальше (DAY 14):**
+- [ ] Поиск по истории: подсветка совпадений в тексте item (не скрывать — красить)
+- [ ] Горячая клавиша для открытия окна истории прямо из трея
+- [ ] Инструмент «Сравнить переводы»: два перевода одного текста рядом (разные языки)
+
+**Что я узнал по Python (DAY 13):**
+- `frozenset` вместо `set` для констант: неизменяемый, хешируемый, `O(1)` проверка `in`. `frozenset({10, 25, 100})` — создаётся один раз.
+- `QAbstractItemView.SelectionMode.ExtendedSelection` — встроенный режим PyQt6. Shift+клик выбирает диапазон, Ctrl+клик — отдельные. Бесплатная фича, не нужно писать логику.
+- `itemSelectionChanged` — сигнал без аргументов. Чтобы узнать что выбрано — `self._list.selectedItems()`. Соединять с функцией которая сама читает `selectedItems()`.
+- `utf-8-sig` — кодировка UTF-8 с BOM-маркером. Excel автоматически определяет кодировку по BOM и открывает CSV правильно без «кракозябров». Стандартный `utf-8` — без BOM.
+- `csv.writer` + `newline=""` при открытии файла: без `newline=""` на Windows `csv.writer` добавляет лишние пустые строки (двойной `\r\n`).
+- `QFileDialog.getSaveFileName(parent, title, default_name, filter)` — возвращает `(path, selected_filter)`. Если пользователь нажал «Отмена» — `path == ""`. Фильтр: `"CSV (*.csv);;Текст (*.txt)"` — двойной `;;` разделяет варианты.
+- `default argument` в лямбде при итерации: `lambda t=total: f(t)` — фиксирует текущее значение переменной. Та же концепция что `lambda checked, e=entry: ...` из DAY 5.
+
+> Подробный разбор: `docs/learning_notes/day_13_export_delete_milestones.md`

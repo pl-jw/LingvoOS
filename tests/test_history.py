@@ -76,6 +76,35 @@ def test_duplicate_entries_allowed() -> None:
     assert len(h) == 2
 
 
+def test_remove_entries_removes_matching() -> None:
+    h = TranslationHistory()
+    h.add("hello", "Привет")
+    h.add("world", "Мир")
+    h.add("hi",    "Привет")
+    to_remove = {h.entries[0]}   # "hi" — самый свежий
+    h.remove_entries(to_remove)
+    assert len(h) == 2
+    assert all(e.original != "hi" for e in h.entries)
+
+
+def test_remove_entries_preserves_order() -> None:
+    h = TranslationHistory()
+    h.add("a", "А")
+    h.add("b", "Б")
+    h.add("c", "В")
+    to_remove = {h.entries[1]}   # "b"
+    h.remove_entries(to_remove)
+    originals = [e.original for e in h.entries]
+    assert originals == ["c", "a"]
+
+
+def test_remove_entries_empty_set_noop() -> None:
+    h = TranslationHistory()
+    h.add("hello", "Привет")
+    h.remove_entries(set())
+    assert len(h) == 1
+
+
 def test_add_with_lang_fields() -> None:
     """add() принимает source_lang и target_lang."""
     h = TranslationHistory()

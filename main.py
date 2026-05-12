@@ -378,6 +378,14 @@ def main() -> int:
                 _hw[0].populate()
             stats.add(trans.source_text, trans.target_lang)
             stats.save()
+            total = sum(stats.lang_counts.values())
+            if total in _MILESTONES:
+                QTimer.singleShot(600, lambda t=total: tray.showMessage(
+                    "LingvoOS",
+                    f"Уже {t} переводов!",
+                    QSystemTrayIcon.MessageIcon.Information,
+                    3000,
+                ))
             _session_count[0] += 1
             tray.setToolTip(f"LingvoOS — переведено: {_session_count[0]}")
 
@@ -410,6 +418,7 @@ def main() -> int:
         popup.enable_tgt_button()
 
     _TRANSLATE_MAX = 1500   # символов — больше DeepL отвечает слишком долго для popup
+    _MILESTONES = frozenset({10, 25, 50, 100, 250, 500, 1000})
 
     def on_captured(text: str) -> None:
         _current_gen[0] += 1

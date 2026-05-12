@@ -55,6 +55,13 @@ class TranslationHistory:
     def entries(self) -> list[HistoryEntry]:
         return list(self._entries)
 
+    def remove_entries(self, entries_to_remove: set) -> None:
+        """Удаляет из истории все записи из переданного множества."""
+        self._entries = deque(
+            (e for e in self._entries if e not in entries_to_remove),
+            maxlen=self._entries.maxlen,
+        )
+
     def clear(self) -> None:
         self._entries.clear()
 
