@@ -310,3 +310,24 @@ def test_start_loading_preserves_user_resized_when_pinned(popup: TranslationPopu
     popup._user_resized = True
     popup.start_loading("hello")
     assert popup._user_resized is True
+
+
+# --- Fade-in animation ---
+
+def test_fade_anim_starts_on_show(popup: TranslationPopup) -> None:
+    """_fade_anim запускается при первом показе popup."""
+    from PyQt6.QtCore import QAbstractAnimation
+    assert not popup.isVisible()
+    popup.start_loading("test")
+    assert popup._fade_anim.state() == QAbstractAnimation.State.Running
+
+
+def test_fade_anim_skipped_when_already_visible(popup: TranslationPopup) -> None:
+    """Если popup уже видим (pinned), анимация пропускается — opacity сразу 1.0."""
+    popup._on_pin_clicked()   # pinned=True
+    popup.start_loading("first")
+    popup._fade_anim.stop()
+    popup.setWindowOpacity(1.0)
+    # Второй вызов — popup уже visible
+    popup.start_loading("second")
+    assert popup.windowOpacity() == 1.0

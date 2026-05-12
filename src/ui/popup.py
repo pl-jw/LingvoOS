@@ -16,7 +16,7 @@ from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QFrame, QApplication, QScrollArea, QScrollBar,
 )
-from PyQt6.QtCore import Qt, QTimer, QPoint, pyqtSignal
+from PyQt6.QtCore import Qt, QTimer, QPoint, pyqtSignal, QPropertyAnimation
 from PyQt6.QtGui import QColor, QFont, QPainter, QBrush, QCursor
 from loguru import logger
 
@@ -124,6 +124,12 @@ class TranslationPopup(QWidget):
         self._copy_reset_timer.setSingleShot(True)
         self._copy_reset_timer.setInterval(1500)
         self._copy_reset_timer.timeout.connect(self._reset_copy_button)
+
+        self._fade_anim = QPropertyAnimation(self, b"windowOpacity", self)
+        self._fade_anim.setDuration(150)
+        self._fade_anim.setStartValue(0.0)
+        self._fade_anim.setEndValue(1.0)
+
         self._loading_step = 0
         self._loading_word = "переводим"  # переопределяется в start_loading()
 
@@ -495,7 +501,13 @@ class TranslationPopup(QWidget):
         if not self._pinned:
             self._position_near_cursor()
             self.adjustSize()
-        self.show()
+
+        if not self.isVisible():
+            self.setWindowOpacity(0.0)
+            self.show()
+            self._fade_anim.start()
+        else:
+            self.setWindowOpacity(1.0)
         self.raise_()
 
     def show_translation(
