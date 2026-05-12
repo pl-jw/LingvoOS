@@ -250,8 +250,14 @@ class TranslationPopup(QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(16, 12, 16, 14)
         root.setSpacing(8)
+        self._build_top_row(root)
+        root.addWidget(self._make_separator())
+        self._build_translation_area(root)
+        root.addWidget(self._make_separator())
+        self._build_bottom_row(root)
 
-        # --- Верхняя строка: оригинал + кнопка закрытия ---
+    def _build_top_row(self, root: QVBoxLayout) -> None:
+        """Верхняя строка: оригинальный текст + кнопка закрытия."""
         top_row = QHBoxLayout()
         top_row.setSpacing(6)
 
@@ -265,9 +271,9 @@ class TranslationPopup(QWidget):
         top_row.addWidget(self._btn_close, alignment=Qt.AlignmentFlag.AlignTop)
 
         root.addLayout(top_row)
-        root.addWidget(self._make_separator())
 
-        # --- Перевод / анимация загрузки ---
+    def _build_translation_area(self, root: QVBoxLayout) -> None:
+        """Средняя зона: перевод в QScrollArea."""
         self._label_translated = QLabel("—")
         self._label_translated.setWordWrap(True)
         self._label_translated.setAlignment(
@@ -285,9 +291,8 @@ class TranslationPopup(QWidget):
         self._scroll_area.setFrameShape(QFrame.Shape.NoFrame)
         root.addWidget(self._scroll_area)
 
-        root.addWidget(self._make_separator())
-
-        # --- Нижняя строка: IPA + кнопки озвучки ---
+    def _build_bottom_row(self, root: QVBoxLayout) -> None:
+        """Нижняя строка: IPA + кнопки озвучки + копировать."""
         bottom_row = QHBoxLayout()
         bottom_row.setSpacing(6)
 

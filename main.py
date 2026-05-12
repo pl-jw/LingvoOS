@@ -29,6 +29,7 @@ from src.core.translator import Translator, TranslationResult
 from src.core.phonetics import Phonetics
 from src.core.tts import TTS, init_pygame_mixer
 from src.core.history import TranslationHistory
+from src.core.stats import TranslationStats
 from src.core.autostart import is_autostart_enabled, set_autostart
 from src.core.app_settings import (
     AppSettings, LANGUAGES, TTS_VOICES, LANG_VOICES, THEMES, SRC_VOICES, LOADING_WORDS,
@@ -140,6 +141,7 @@ def main() -> int:
     tts          = TTS(voice=app_settings.tts_voice)
     mixer_ok     = init_pygame_mixer()
     history      = TranslationHistory.load(max_size=100)
+    stats        = TranslationStats.load()
 
     executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="pipeline")
 
@@ -258,6 +260,29 @@ def main() -> int:
     autostart_act.setChecked(is_autostart_enabled())
     autostart_act.triggered.connect(lambda checked: set_autostart(checked))
 
+    # ── Статистика ──
+    def show_stats() -> None:
+        from PyQt6.QtWidgets import QMessageBox
+        top = stats.top_langs()
+        if top:
+            langs_lines = "\n".join(
+                f"  {lang}: {count} пер." for lang, count in top
+            )
+            langs_text = f"<br><b>Топ языков:</b><br><pre>{langs_lines}</pre>"
+        else:
+            langs_text = ""
+        msg = QMessageBox()
+        msg.setWindowTitle("Статистика LingvoOS")
+        msg.setTextFormat(Qt.TextFormat.RichText)
+        msg.setText(
+            f"<b>За сессию:</b> {stats.session_words} слов<br>"
+            f"<b>Всего (за всё время):</b> {stats.total_words} слов"
+            f"{langs_text}"
+        )
+        msg.exec()
+
+    tray_menu.addAction("Статистика…").triggered.connect(show_stats)
+
     tray_menu.addSeparator()
 
     # ── История ──
@@ -351,6 +376,8 @@ def main() -> int:
             _rebuild_history_menu()
             if _hw and _hw[0].isVisible():
                 _hw[0].populate()
+            stats.add(trans.source_text, trans.target_lang)
+            stats.save()
             _session_count[0] += 1
             tray.setToolTip(f"LingvoOS — переведено: {_session_count[0]}")
 
