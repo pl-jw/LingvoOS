@@ -85,10 +85,16 @@ class TranslationPopup(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setMinimumSize(380, 150)
 
-        self._play_src_callback: Optional[Callable[[], None]] = None
-        self._play_tgt_callback: Optional[Callable[[], None]] = None
+        self._play_src_callback:   Optional[Callable[[], None]] = None
+        self._play_tgt_callback:   Optional[Callable[[], None]] = None
+        self._pause_src_callback:  Optional[Callable[[], None]] = None
+        self._unpause_src_callback: Optional[Callable[[], None]] = None
+        self._pause_tgt_callback:  Optional[Callable[[], None]] = None
+        self._unpause_tgt_callback: Optional[Callable[[], None]] = None
         self._src_label: str = "▶ EN"
         self._tgt_label: str = "▶ RU"
+        self._src_state: str = "idle"   # "idle" | "playing" | "paused"
+        self._tgt_state: str = "idle"
         self._translated_text: str = ""
 
         self._bg: QColor = _THEMES["dark"]["bg"]
@@ -509,6 +515,8 @@ class TranslationPopup(QWidget):
         self._btn_copy.setVisible(False)
         self._translated_text = ""
 
+        self._src_state = "idle"
+        self._tgt_state = "idle"
         self._loading_step = 0
         self._loading_timer.start()
         self._close_timer.stop()
@@ -562,14 +570,28 @@ class TranslationPopup(QWidget):
     def set_tgt_callback(self, callback: Callable[[], None]) -> None:
         self._play_tgt_callback = callback
 
+    def set_src_pause_callback(self, fn: Callable[[], None]) -> None:
+        self._pause_src_callback = fn
+
+    def set_src_unpause_callback(self, fn: Callable[[], None]) -> None:
+        self._unpause_src_callback = fn
+
+    def set_tgt_pause_callback(self, fn: Callable[[], None]) -> None:
+        self._pause_tgt_callback = fn
+
+    def set_tgt_unpause_callback(self, fn: Callable[[], None]) -> None:
+        self._unpause_tgt_callback = fn
+
     def show_src_button(self, label: str = "▶ EN") -> None:
         self._src_label = label
+        self._src_state = "idle"
         self._btn_play_src.setText(label)
         self._btn_play_src.setEnabled(True)
         self._btn_play_src.setVisible(True)
 
     def show_tgt_button(self, label: str = "▶ RU") -> None:
         self._tgt_label = label
+        self._tgt_state = "idle"
         self._btn_play_tgt.setText(label)
         self._btn_play_tgt.setEnabled(True)
         self._btn_play_tgt.setVisible(True)
@@ -585,24 +607,48 @@ class TranslationPopup(QWidget):
         self.show_tgt_button(tgt_label)
 
     def enable_src_button(self) -> None:
+        self._src_state = "idle"
         self._btn_play_src.setEnabled(True)
         self._btn_play_src.setText(self._src_label)
 
     def enable_tgt_button(self) -> None:
+        self._tgt_state = "idle"
         self._btn_play_tgt.setEnabled(True)
         self._btn_play_tgt.setText(self._tgt_label)
 
+    @staticmethod
+    def _lang_tag(label: str) -> str:
+        return label.lstrip("▶⏸ ").strip()
+
     def _on_src_clicked(self) -> None:
-        if self._play_src_callback is not None:
-            self._btn_play_src.setEnabled(False)
-            self._btn_play_src.setText("▶ …")
+        tag = self._lang_tag(self._src_label)
+        if self._src_state == "idle" and self._play_src_callback:
+            self._src_state = "playing"
+            self._btn_play_src.setText(f"⏸ {tag}")
             self._play_src_callback()
+        elif self._src_state == "playing" and self._pause_src_callback:
+            self._src_state = "paused"
+            self._btn_play_src.setText(f"▶ {tag}")
+            self._pause_src_callback()
+        elif self._src_state == "paused" and self._unpause_src_callback:
+            self._src_state = "playing"
+            self._btn_play_src.setText(f"⏸ {tag}")
+            self._unpause_src_callback()
 
     def _on_tgt_clicked(self) -> None:
-        if self._play_tgt_callback is not None:
-            self._btn_play_tgt.setEnabled(False)
-            self._btn_play_tgt.setText("▶ …")
+        tag = self._lang_tag(self._tgt_label)
+        if self._tgt_state == "idle" and self._play_tgt_callback:
+            self._tgt_state = "playing"
+            self._btn_play_tgt.setText(f"⏸ {tag}")
             self._play_tgt_callback()
+        elif self._tgt_state == "playing" and self._pause_tgt_callback:
+            self._tgt_state = "paused"
+            self._btn_play_tgt.setText(f"▶ {tag}")
+            self._pause_tgt_callback()
+        elif self._tgt_state == "paused" and self._unpause_tgt_callback:
+            self._tgt_state = "playing"
+            self._btn_play_tgt.setText(f"⏸ {tag}")
+            self._unpause_tgt_callback()
 
     # ------------------------------------------------------------------
     # Позиционирование

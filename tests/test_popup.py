@@ -375,3 +375,49 @@ def test_fade_anim_skipped_when_already_visible(popup: TranslationPopup) -> None
     # Второй вызов — popup уже visible
     popup.start_loading("second")
     assert popup.windowOpacity() == 1.0
+
+
+# --- TTS state machine ---
+
+def test_src_click_idle_goes_playing(popup: TranslationPopup) -> None:
+    """Клик по src-кнопке в состоянии idle → state=playing, текст ⏸."""
+    called = []
+    popup.show_src_button("▶ EN")
+    popup.set_src_callback(lambda: called.append(1))
+    popup._on_src_clicked()
+    assert popup._src_state == "playing"
+    assert popup._btn_play_src.text() == "⏸ EN"
+    assert called == [1]
+
+
+def test_src_click_playing_goes_paused(popup: TranslationPopup) -> None:
+    """Клик по src-кнопке в состоянии playing → state=paused, текст ▶."""
+    paused = []
+    popup.show_src_button("▶ EN")
+    popup._src_state = "playing"
+    popup.set_src_pause_callback(lambda: paused.append(1))
+    popup._on_src_clicked()
+    assert popup._src_state == "paused"
+    assert popup._btn_play_src.text() == "▶ EN"
+    assert paused == [1]
+
+
+def test_src_click_paused_goes_playing(popup: TranslationPopup) -> None:
+    """Клик по src-кнопке в состоянии paused → state=playing, текст ⏸."""
+    resumed = []
+    popup.show_src_button("▶ EN")
+    popup._src_state = "paused"
+    popup.set_src_unpause_callback(lambda: resumed.append(1))
+    popup._on_src_clicked()
+    assert popup._src_state == "playing"
+    assert popup._btn_play_src.text() == "⏸ EN"
+    assert resumed == [1]
+
+
+def test_enable_src_resets_to_idle(popup: TranslationPopup) -> None:
+    """enable_src_button() сбрасывает state в idle и восстанавливает текст."""
+    popup.show_src_button("▶ EN")
+    popup._src_state = "playing"
+    popup.enable_src_button()
+    assert popup._src_state == "idle"
+    assert popup._btn_play_src.text() == "▶ EN"
