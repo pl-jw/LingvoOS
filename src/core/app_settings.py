@@ -49,6 +49,14 @@ THEMES: list[tuple[str, str]] = [
     ("light", "Светлая"),
 ]
 
+CLOSE_TIMEOUTS: list[tuple[int, str]] = [
+    (0,  "Выкл"),
+    (5,  "5 с"),
+    (8,  "8 с"),
+    (10, "10 с"),
+    (30, "30 с"),
+]
+
 HOTKEYS: list[tuple[str, str]] = [
     ("ctrl+shift+q", "Ctrl+Shift+Q"),
     ("ctrl+shift+w", "Ctrl+Shift+W"),
@@ -117,6 +125,8 @@ class AppSettings:
     history_win_y: int = -1
     history_win_w: int = 0
     history_win_h: int = 0
+    # Таймаут автозакрытия popup (секунды; 0 = отключён)
+    popup_close_timeout: int = 0
 
     @classmethod
     def load(cls) -> "AppSettings":

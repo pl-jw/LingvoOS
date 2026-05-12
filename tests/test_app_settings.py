@@ -88,3 +88,17 @@ def test_save_creates_parent_directory(tmp_path: Path, monkeypatch: pytest.Monke
     monkeypatch.setattr(app_settings_module, "_settings_path", lambda: nested)
     AppSettings().save()
     assert nested.exists()
+
+
+def test_popup_close_timeout_default() -> None:
+    """popup_close_timeout по умолчанию равен 0 (отключён)."""
+    s = AppSettings()
+    assert s.popup_close_timeout == 0
+
+
+def test_popup_close_timeout_roundtrip() -> None:
+    """popup_close_timeout сохраняется и восстанавливается из JSON."""
+    s = AppSettings(popup_close_timeout=10)
+    s.save()
+    s2 = AppSettings.load()
+    assert s2.popup_close_timeout == 10
