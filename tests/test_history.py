@@ -192,3 +192,62 @@ def test_load_respects_max_size(history_path: Path) -> None:
     history_path.write_text(json.dumps(data), encoding="utf-8")
     h = TranslationHistory.load(max_size=3)
     assert len(h) == 3
+
+
+# ---------------------------------------------------------------------------
+# Избранное
+# ---------------------------------------------------------------------------
+
+def test_entry_has_is_favorite_default_false() -> None:
+    """HistoryEntry.is_favorite по умолчанию False."""
+    e = HistoryEntry("hello", "Привет")
+    assert e.is_favorite is False
+
+
+def test_toggle_favorite_sets_true() -> None:
+    """toggle_favorite() ставит is_favorite=True на не-избранной записи."""
+    h = TranslationHistory()
+    h.add("hello", "Привет")
+    entry = h.entries[0]
+    h.toggle_favorite(entry)
+    assert h.entries[0].is_favorite is True
+
+
+def test_toggle_favorite_sets_false() -> None:
+    """toggle_favorite() снимает is_favorite если уже True."""
+    h = TranslationHistory()
+    h.add("hello", "Привет")
+    h.toggle_favorite(h.entries[0])
+    h.toggle_favorite(h.entries[0])   # второй раз — снимаем
+    assert h.entries[0].is_favorite is False
+
+
+def test_toggle_favorite_preserves_order() -> None:
+    """toggle_favorite не меняет порядок записей."""
+    h = TranslationHistory()
+    h.add("a", "А")
+    h.add("b", "Б")
+    h.add("c", "В")
+    entry_b = h.entries[1]   # "b" стоит посередине
+    h.toggle_favorite(entry_b)
+    originals = [e.original for e in h.entries]
+    assert originals == ["c", "b", "a"]
+    assert h.entries[1].is_favorite is True
+
+
+def test_save_includes_is_favorite(history_path: Path) -> None:
+    """save() включает поле is_favorite в JSON."""
+    h = TranslationHistory()
+    h.add("hello", "Привет")
+    h.toggle_favorite(h.entries[0])
+    h.save()
+    data = json.loads(history_path.read_text(encoding="utf-8"))
+    assert data[0]["is_favorite"] is True
+
+
+def test_load_backward_compat_no_is_favorite_field(history_path: Path) -> None:
+    """load() принимает JSON без поля is_favorite — ставит False по умолчанию."""
+    data = [{"original": "hi", "translated": "привет"}]
+    history_path.write_text(json.dumps(data), encoding="utf-8")
+    h = TranslationHistory.load()
+    assert h.entries[0].is_favorite is False

@@ -10,7 +10,7 @@
 import json
 import os
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from loguru import logger
@@ -20,8 +20,9 @@ from loguru import logger
 class HistoryEntry:
     original:    str
     translated:  str
-    source_lang: str = ""
-    target_lang: str = ""
+    source_lang: str  = ""
+    target_lang: str  = ""
+    is_favorite: bool = False
 
 
 def _history_path() -> Path:
@@ -55,6 +56,14 @@ class TranslationHistory:
     def entries(self) -> list[HistoryEntry]:
         return list(self._entries)
 
+    def toggle_favorite(self, entry: HistoryEntry) -> None:
+        """Переключает is_favorite для записи. Пересобирает deque."""
+        new_entry = replace(entry, is_favorite=not entry.is_favorite)
+        self._entries = deque(
+            (new_entry if e == entry else e for e in self._entries),
+            maxlen=self._entries.maxlen,
+        )
+
     def remove_entries(self, entries_to_remove: set) -> None:
         """Удаляет из истории все записи из переданного множества."""
         self._entries = deque(
@@ -81,6 +90,7 @@ class TranslationHistory:
                 "translated":  e.translated,
                 "source_lang": e.source_lang,
                 "target_lang": e.target_lang,
+                "is_favorite": e.is_favorite,
             }
             for e in self._entries
         ]
@@ -109,6 +119,7 @@ class TranslationHistory:
                     translated=item["translated"],
                     source_lang=item.get("source_lang", ""),
                     target_lang=item.get("target_lang", ""),
+                    is_favorite=item.get("is_favorite", False),
                 ))
             logger.info(f"История загружена: {len(history)} записей")
         except FileNotFoundError:
