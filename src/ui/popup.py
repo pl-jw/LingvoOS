@@ -130,6 +130,10 @@ class TranslationPopup(QWidget):
         self._fade_anim.setStartValue(0.0)
         self._fade_anim.setEndValue(1.0)
 
+        self._close_timer = QTimer(self)
+        self._close_timer.setSingleShot(True)
+        self._close_timer.timeout.connect(self._on_close_clicked)
+
         self._loading_step = 0
         self._loading_word = "переводим"  # переопределяется в start_loading()
 
@@ -197,6 +201,8 @@ class TranslationPopup(QWidget):
     def mouseMoveEvent(self, event) -> None:
         pos = event.position().toPoint()
         if not event.buttons():
+            if self._close_timer.isActive():
+                self._close_timer.start()
             self.setCursor(
                 self._CURSOR_MAP.get(self._get_resize_dir(pos),
                                      Qt.CursorShape.ArrowCursor)
@@ -351,6 +357,14 @@ class TranslationPopup(QWidget):
         colors = _THEMES.get(self._current_theme, _THEMES["dark"])
         self._update_pin_style(colors)
 
+    def arm_close_timer(self, timeout_sec: int) -> None:
+        """Запускает таймер автозакрытия. 0 или pinned — ничего не делает."""
+        self._close_timer.stop()
+        if timeout_sec <= 0 or self._pinned:
+            return
+        self._close_timer.setInterval(timeout_sec * 1000)
+        self._close_timer.start()
+
     def _on_close_clicked(self) -> None:
         self.closed.emit()
         self.hide()
@@ -497,6 +511,7 @@ class TranslationPopup(QWidget):
 
         self._loading_step = 0
         self._loading_timer.start()
+        self._close_timer.stop()
 
         if not self._pinned:
             self._position_near_cursor()

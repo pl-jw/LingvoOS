@@ -11,6 +11,7 @@
 """
 import pytest
 from PyQt6.QtWidgets import QApplication
+from PyQt6.QtCore import Qt
 
 from src.ui.popup import TranslationPopup
 
@@ -310,6 +311,49 @@ def test_start_loading_preserves_user_resized_when_pinned(popup: TranslationPopu
     popup._user_resized = True
     popup.start_loading("hello")
     assert popup._user_resized is True
+
+
+# --- Fade-in animation ---
+
+# --- Auto-close timer ---
+
+def test_arm_close_timer_starts(popup: TranslationPopup) -> None:
+    """arm_close_timer(5) запускает таймер."""
+    popup.arm_close_timer(5)
+    assert popup._close_timer.isActive()
+
+
+def test_arm_close_timer_zero_noop(popup: TranslationPopup) -> None:
+    """arm_close_timer(0) не запускает таймер."""
+    popup.arm_close_timer(0)
+    assert not popup._close_timer.isActive()
+
+
+def test_arm_close_timer_noop_when_pinned(popup: TranslationPopup) -> None:
+    """arm_close_timer не запускается когда popup закреплён."""
+    popup._btn_pin.click()   # pinned = True
+    popup.arm_close_timer(5)
+    assert not popup._close_timer.isActive()
+
+
+def test_start_loading_stops_close_timer(popup: TranslationPopup) -> None:
+    """start_loading() останавливает ожидающий таймер закрытия."""
+    popup.arm_close_timer(10)
+    assert popup._close_timer.isActive()
+    popup.start_loading("new text")
+    assert not popup._close_timer.isActive()
+
+
+def test_mouse_move_resets_close_timer(popup: TranslationPopup) -> None:
+    """Движение мыши над popup сбрасывает (перезапускает) таймер закрытия."""
+    from unittest.mock import MagicMock
+    from PyQt6.QtCore import QPoint
+    popup.arm_close_timer(5)
+    mock_event = MagicMock()
+    mock_event.buttons.return_value = Qt.MouseButton.NoButton
+    mock_event.position.return_value.toPoint.return_value = QPoint(50, 50)
+    popup.mouseMoveEvent(mock_event)
+    assert popup._close_timer.isActive()
 
 
 # --- Fade-in animation ---
