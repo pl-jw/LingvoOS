@@ -127,6 +127,8 @@ class AppSettings:
     history_win_h: int = 0
     # Таймаут автозакрытия popup (секунды; 0 = отключён)
     popup_close_timeout: int = 0
+    # Авто-перевод при выделении текста с зажатым Space
+    selection_translate: bool = False
 
     @classmethod
     def load(cls) -> "AppSettings":

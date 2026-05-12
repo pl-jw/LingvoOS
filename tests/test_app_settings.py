@@ -102,3 +102,8 @@ def test_popup_close_timeout_roundtrip() -> None:
     s.save()
     s2 = AppSettings.load()
     assert s2.popup_close_timeout == 10
+
+
+def test_selection_translate_defaults_to_false() -> None:
+    """selection_translate по умолчанию отключён."""
+    assert AppSettings().selection_translate is False
