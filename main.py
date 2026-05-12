@@ -445,6 +445,8 @@ def main() -> int:
                     tts_bridge.play_src_done.emit()
             executor.submit(_task)
         popup.set_src_callback(play_src)
+        popup.set_src_pause_callback(tts.pause)
+        popup.set_src_unpause_callback(tts.unpause)
         popup.show_src_button(label)
 
     def on_tgt_audio_ready(audio_path: Path, label: str) -> None:
@@ -456,6 +458,8 @@ def main() -> int:
                     tts_bridge.play_tgt_done.emit()
             executor.submit(_task)
         popup.set_tgt_callback(play_tgt)
+        popup.set_tgt_pause_callback(tts.pause)
+        popup.set_tgt_unpause_callback(tts.unpause)
         popup.show_tgt_button(label)
 
     def on_src_done() -> None:
