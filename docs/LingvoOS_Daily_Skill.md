@@ -730,3 +730,57 @@
 - Разница «закрепить позицию» и «закрепить окно поверх»: `setWindowFlag(Qt.WindowStaysOnTopHint)` — держит окно поверх других. Наш pin — просто «не перемещать popup при новом переводе». Разные задачи, разные механизмы.
 
 > Подробный разбор: `docs/learning_notes/day_15_pin_geometry_quick_search.md`
+
+---
+
+## DAY 16 — Fade-in animation + auto-close timer + favorites in history ✅
+
+**Дата:** 2026-05-12
+
+**Что сделано:**
+- [x] `src/ui/popup.py` — fade-in анимация при показе:
+  - `QPropertyAnimation(self, b"windowOpacity")` длительностью 150 мс (0.0 → 1.0)
+  - Запускается только при первом показе popup (если `not isVisible()`)
+  - При повторном вызове `start_loading()` на уже видимом (pinned) popup анимация пропускается
+- [x] `src/core/app_settings.py` — новое поле `popup_close_timeout: int = 0`:
+  - `CLOSE_TIMEOUTS` — константа со списком вариантов: `[(0, "Выкл"), (5, "5 с"), …]`
+- [x] `src/ui/popup.py` — автозакрытие popup:
+  - `self._close_timer = QTimer(self)` (singleShot, timeout → `_on_close_clicked`)
+  - `arm_close_timer(timeout_sec)` — запускает таймер; не запускает при `_pinned=True` или `timeout_sec=0`
+  - `start_loading()` останавливает таймер закрытия
+  - `mouseMoveEvent()` сбрасывает (перезапускает) таймер при движении мыши
+- [x] `main.py` — подменю «Закрыть через…» в меню трея:
+  - `QActionGroup(exclusive=True)` с чекбоксами для каждого варианта из `CLOSE_TIMEOUTS`
+  - После показа перевода вызывается `popup.arm_close_timer(settings.popup_close_timeout)`
+- [x] `src/core/history.py` — поддержка избранного:
+  - `HistoryEntry.is_favorite: bool = False` (frozen dataclass, default False)
+  - `toggle_favorite(entry)` — через `dataclasses.replace()`, пересобирает deque
+  - `save()`/`load()` поддерживают `is_favorite` (backward compat: `item.get("is_favorite", False)`)
+- [x] `src/ui/history_window.py` — UI избранного:
+  - `_HighlightDelegate` расширен: класс-атрибут `favorite_toggled = pyqtSignal(object)`; `paint()` рисует ★/☆ в правом крае каждого item; `editorEvent()` обрабатывает клик по звезде
+  - `_fav_btn` ("★") в нижней строке: включается при выборе ровно 1 записи
+  - `_fav_filter_btn` ("★", checkable) в строке поиска: скрывает не-избранные записи
+  - Контекстное меню по правой кнопке: «★ В избранное» / «☆ Убрать из избранного»
+  - `_toggle_favorite(entry)` вызывает `history.toggle_favorite()` + `save()` + `populate()`
+- [x] `tests/test_popup.py` — 7 новых тестов (fade-in + auto-close):
+  - arm_close_timer: starts / zero noop / noop when pinned / stops on start_loading / resets on mouse move
+  - fade_anim: starts on first show / skipped when already visible
+- [x] `tests/test_app_settings.py` — 2 теста для popup_close_timeout (default + roundtrip)
+- [x] `tests/test_history.py` — 6 тестов is_favorite + toggle_favorite
+- [x] `tests/test_history_window.py` — 6 тестов favorites UI
+- [x] **Итог:** `pytest` → **200/200 passed**
+- [ ] Auto-translate on selection — **перенесено на DAY 17** (требует WM_CLIPBOARDUPDATE / mouse hook)
+
+**Что дальше (DAY 17):**
+- [ ] Auto-translate on selection: слушать изменение PRIMARY/clipboard selection без нажатия хоткея
+- [ ] Улучшения UX popup: поддержка тёмного/светлого системного акцента, возможно drag
+- [ ] Настройки в отдельном диалоге (вместо только в трее)
+
+**Что я узнал по Python (DAY 16):**
+- `QPropertyAnimation(obj, b"propertyName")` — анимирует любое Q_PROPERTY объекта. `windowOpacity` — встроенное свойство QWidget (0.0–1.0). `setStartValue` / `setEndValue` / `setDuration` — настройка. `.start()` запускает, `.stop()` прерывает.
+- `QTimer.setSingleShot(True)` + `setInterval(ms)` + `start()` — одноразовый таймер. Можно `start(ms)` — устанавливает интервал и запускает одновременно. `stop()` отменяет ожидание. `isActive()` — проверить, идёт ли отсчёт.
+- `dataclasses.replace(entry, is_favorite=True)` — создаёт копию frozen dataclass с изменённым полем. Единственный способ «изменить» frozen объект. Оригинал остаётся нетронутым.
+- `QStyledItemDelegate.editorEvent()` — вызывается при любом событии (клик, клавиша) в области item. `isinstance(event, QMouseEvent)` + проверка `event.type() == QEvent.Type.MouseButtonRelease` — корректный guard, не ломается на неожиданных типах.
+- `QPushButton.setCheckable(True)` + `isChecked()` — кнопка-переключатель. `:checked` в stylesheet — состояние. Удобно для фильтров (вкл/выкл).
+
+> Подробный разбор: `docs/learning_notes/day_16_fade_autoclose_favorites.md`
