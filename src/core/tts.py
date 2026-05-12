@@ -117,6 +117,7 @@ class TTS:
     def __init__(self, voice: str = DEFAULT_VOICE) -> None:
         self.voice = voice
         self._stopped = False   # True — play() должен прервать воспроизведение
+        self._paused  = False   # True — play() ждёт unpause()
         logger.info(f"TTS initialized with voice: {voice}")
 
     def synthesize(self, text: str, voice: Optional[str] = None) -> Optional[Path]:
@@ -193,9 +194,29 @@ class TTS:
     def stop(self) -> None:
         """Немедленно прерывает текущее воспроизведение (thread-safe)."""
         self._stopped = True
+        self._paused  = False
         try:
             if pygame.mixer.get_init():
+                pygame.mixer.music.unpause()
                 pygame.mixer.music.stop()
+        except Exception:
+            pass
+
+    def pause(self) -> None:
+        """Ставит воспроизведение на паузу (thread-safe)."""
+        self._paused = True
+        try:
+            if pygame.mixer.get_init():
+                pygame.mixer.music.pause()
+        except Exception:
+            pass
+
+    def unpause(self) -> None:
+        """Продолжает воспроизведение после паузы (thread-safe)."""
+        self._paused = False
+        try:
+            if pygame.mixer.get_init():
+                pygame.mixer.music.unpause()
         except Exception:
             pass
 
@@ -206,10 +227,11 @@ class TTS:
         Возвращает True если доиграло до конца, False если было прервано.
         """
         self._stopped = False
+        self._paused  = False
         try:
             pygame.mixer.music.load(str(audio_path))
             pygame.mixer.music.play()
-            while pygame.mixer.music.get_busy() and not self._stopped:
+            while not self._stopped and (pygame.mixer.music.get_busy() or self._paused):
                 pygame.time.wait(50)
         except Exception as e:
             logger.error(f"TTS.play error: {e}")

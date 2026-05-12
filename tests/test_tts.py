@@ -102,3 +102,38 @@ def test_synthesize_skips_empty_text() -> None:
 
     assert result is None
     mock_run.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# Пауза / продолжение
+# ---------------------------------------------------------------------------
+
+def test_pause_sets_paused_flag() -> None:
+    """pause() устанавливает _paused=True и вызывает pygame.mixer.music.pause()."""
+    with patch("src.core.tts.pygame") as mock_pygame:
+        mock_pygame.mixer.get_init.return_value = True
+        t = TTS()
+        t.pause()
+        assert t._paused is True
+        mock_pygame.mixer.music.pause.assert_called_once()
+
+
+def test_unpause_clears_paused_flag() -> None:
+    """unpause() сбрасывает _paused=False и вызывает pygame.mixer.music.unpause()."""
+    with patch("src.core.tts.pygame") as mock_pygame:
+        mock_pygame.mixer.get_init.return_value = True
+        t = TTS()
+        t._paused = True
+        t.unpause()
+        assert t._paused is False
+        mock_pygame.mixer.music.unpause.assert_called_once()
+
+
+def test_stop_clears_paused_flag() -> None:
+    """stop() сбрасывает _paused=False."""
+    with patch("src.core.tts.pygame") as mock_pygame:
+        mock_pygame.mixer.get_init.return_value = True
+        t = TTS()
+        t._paused = True
+        t.stop()
+        assert t._paused is False
