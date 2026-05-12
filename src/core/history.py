@@ -1,36 +1,58 @@
 """
-История переводов — последние N записей в памяти.
+История переводов — хранение в памяти + JSON-файл между сессиями.
 
 ОБУЧЕНИЕ:
-- deque (double-ended queue) с maxlen: при добавлении сверх лимита
-  старейший элемент автоматически удаляется с другого конца.
-- appendleft() добавляет в начало — свежий перевод всегда первый.
-- @dataclass(frozen=True) — неизменяемая запись; безопасно хранить в set,
-  использовать как ключ dict, передавать между потоками без блокировок.
+- deque(maxlen=N) с appendleft: свежий перевод всегда первый.
+- @dataclass(frozen=True) — неизменяемая запись, безопасна между потоками.
+- save/load: JSON в %APPDATA%/LingvoOS/history.json. При загрузке итерируем
+  список в обратном порядке + appendleft — самая новая запись остаётся первой.
 """
+import json
+import os
 from collections import deque
 from dataclasses import dataclass
+from pathlib import Path
+
+from loguru import logger
 
 
 @dataclass(frozen=True)
 class HistoryEntry:
-    original:   str
-    translated: str
+    original:    str
+    translated:  str
+    source_lang: str = ""
+    target_lang: str = ""
+
+
+def _history_path() -> Path:
+    appdata = os.environ.get("APPDATA", "")
+    if appdata:
+        return Path(appdata) / "LingvoOS" / "history.json"
+    return Path(__file__).resolve().parent.parent.parent / "history.json"
 
 
 class TranslationHistory:
-    """Хранит последние max_size переводов. Thread-safe для чтения."""
+    """Хранит последние max_size переводов в памяти и на диске."""
 
-    def __init__(self, max_size: int = 10) -> None:
+    def __init__(self, max_size: int = 100) -> None:
         self._entries: deque[HistoryEntry] = deque(maxlen=max_size)
 
-    def add(self, original: str, translated: str) -> None:
-        """Добавляет новую запись в начало. Дубликаты не проверяются."""
-        self._entries.appendleft(HistoryEntry(original=original, translated=translated))
+    def add(
+        self,
+        original: str,
+        translated: str,
+        source_lang: str = "",
+        target_lang: str = "",
+    ) -> None:
+        self._entries.appendleft(HistoryEntry(
+            original=original,
+            translated=translated,
+            source_lang=source_lang,
+            target_lang=target_lang,
+        ))
 
     @property
     def entries(self) -> list[HistoryEntry]:
-        """Возвращает копию списка от новых к старым."""
         return list(self._entries)
 
     def clear(self) -> None:
@@ -38,3 +60,52 @@ class TranslationHistory:
 
     def __len__(self) -> int:
         return len(self._entries)
+
+    # ------------------------------------------------------------------
+    # Персистентность
+    # ------------------------------------------------------------------
+
+    def save(self) -> None:
+        path = _history_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        data = [
+            {
+                "original":    e.original,
+                "translated":  e.translated,
+                "source_lang": e.source_lang,
+                "target_lang": e.target_lang,
+            }
+            for e in self._entries
+        ]
+        path.write_text(
+            json.dumps(data, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        logger.debug(f"История сохранена: {len(data)} записей")
+
+    @classmethod
+    def load(cls, max_size: int = 100) -> "TranslationHistory":
+        """Загружает историю из JSON. При любой ошибке возвращает пустую историю."""
+        history = cls(max_size=max_size)
+        path = _history_path()
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            # Итерируем в обратном порядке (самая старая первая),
+            # appendleft кладёт самую новую в начало — порядок сохраняется.
+            for item in reversed(data):
+                if not (isinstance(item, dict)
+                        and "original" in item
+                        and "translated" in item):
+                    continue
+                history._entries.appendleft(HistoryEntry(
+                    original=item["original"],
+                    translated=item["translated"],
+                    source_lang=item.get("source_lang", ""),
+                    target_lang=item.get("target_lang", ""),
+                ))
+            logger.info(f"История загружена: {len(history)} записей")
+        except FileNotFoundError:
+            logger.debug("История: файл не найден, начинаем с пустой")
+        except (json.JSONDecodeError, Exception) as e:
+            logger.warning(f"История: ошибка загрузки: {e}")
+        return history

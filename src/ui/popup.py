@@ -364,14 +364,15 @@ class TranslationPopup(QWidget):
 
     def _apply_styles(self, c: dict) -> None:
         """Применяет цвета темы и кастомные настройки шрифтов."""
-        orig_color   = self._orig_color_override or c["text"]
-        orig_family  = f"font-family: '{self._orig_font_family}';" if self._orig_font_family else ""
-        orig_weight  = "bold"   if self._orig_font_style == "bold"   else "normal"
-        orig_italic  = "italic" if self._orig_font_style == "italic" else "normal"
+        # Исходный текст — шрифт через setFont, цвет через stylesheet
+        orig_font = QFont(self._orig_font_family) if self._orig_font_family else QFont()
+        orig_font.setPixelSize(self._orig_font_size)
+        orig_font.setBold(self._orig_font_style == "bold")
+        orig_font.setItalic(self._orig_font_style == "italic")
+        self._label_original.setFont(orig_font)
+        orig_color = self._orig_color_override or c["text"]
         self._label_original.setStyleSheet(
-            f"color: {orig_color}; font-size: {self._orig_font_size}px;"
-            f" font-weight: {orig_weight}; font-style: {orig_italic};"
-            f" {orig_family} background: transparent;"
+            f"color: {orig_color}; background: transparent;"
         )
         self._btn_close.setStyleSheet(f"""
             QPushButton {{
@@ -380,14 +381,15 @@ class TranslationPopup(QWidget):
             }}
             QPushButton:hover {{ color: {c['red']}; }}
         """)
-        trans_color  = self._trans_color_override or c["text"]
-        trans_family = f"font-family: '{self._trans_font_family}';" if self._trans_font_family else ""
-        trans_weight = "bold"   if self._trans_font_style == "bold"   else "normal"
-        trans_italic = "italic" if self._trans_font_style == "italic" else "normal"
+        # Перевод — тоже через setFont (внутри QScrollArea stylesheet font-size ненадёжен)
+        trans_font = QFont(self._trans_font_family) if self._trans_font_family else QFont()
+        trans_font.setPixelSize(self._trans_font_size)
+        trans_font.setBold(self._trans_font_style == "bold")
+        trans_font.setItalic(self._trans_font_style == "italic")
+        self._label_translated.setFont(trans_font)
+        trans_color = self._trans_color_override or c["text"]
         self._label_translated.setStyleSheet(
-            f"color: {trans_color}; font-size: {self._trans_font_size}px;"
-            f" font-weight: {trans_weight}; font-style: {trans_italic};"
-            f" {trans_family} background: transparent;"
+            f"color: {trans_color}; background: transparent;"
         )
         self._label_ipa.setStyleSheet(
             f"color: {c['blue']}; font-size: 11px;"

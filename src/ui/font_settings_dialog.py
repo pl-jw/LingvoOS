@@ -1,3 +1,6 @@
+import os
+import tempfile
+
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QGroupBox,
     QLabel, QPushButton, QSpinBox, QFontComboBox, QComboBox,
@@ -5,6 +8,33 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtGui import QColor, QFont
 from PyQt6.QtCore import Qt
+
+
+def _make_arrow_svg(points: str, color: str) -> str:
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="10">'
+        f'<polyline points="{points}" fill="none" stroke="{color}" '
+        'stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'
+        '</svg>'
+    )
+
+
+def _write_arrows(subtext: str, blue: str) -> tuple:
+    """Записывает 4 SVG-файла стрелок во временную папку и возвращает их пути."""
+    tmp = tempfile.gettempdir()
+    defs = [
+        ("2,8 8,2 14,8", subtext, "lvo_arr_up.svg"),
+        ("2,2 8,8 14,2", subtext, "lvo_arr_dn.svg"),
+        ("2,8 8,2 14,8", blue,    "lvo_arr_up_h.svg"),
+        ("2,2 8,8 14,2", blue,    "lvo_arr_dn_h.svg"),
+    ]
+    paths = []
+    for pts, color, fname in defs:
+        path = os.path.join(tmp, fname)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(_make_arrow_svg(pts, color))
+        paths.append(path.replace("\\", "/"))
+    return tuple(paths)
 
 
 class FontSettingsDialog(QDialog):
@@ -25,10 +55,44 @@ class FontSettingsDialog(QDialog):
             }}
             QGroupBox::title {{ subcontrol-origin: margin; left: 10px; }}
             QLabel     {{ color: {c['text']}; background: transparent; font-weight: normal; }}
-            QSpinBox, QFontComboBox, QComboBox {{
+            QFontComboBox, QComboBox {{
                 background: {c['hover']}; color: {c['text']};
                 border: 1px solid {c['pressed']}; border-radius: 4px;
                 padding: 2px 6px; min-height: 26px;
+            }}
+            QSpinBox {{
+                background: {c['hover']}; color: {c['text']};
+                border: 1px solid {c['pressed']}; border-radius: 4px;
+                padding: 2px 2px 2px 6px; min-height: 26px;
+            }}
+            QSpinBox::up-button, QSpinBox::down-button {{
+                background: {c['surface']}; width: 22px;
+                subcontrol-origin: border;
+                border-left: 1px solid {c['pressed']};
+            }}
+            QSpinBox::up-button {{
+                subcontrol-position: top right;
+                border-top-right-radius: 4px;
+                border-bottom: 1px solid {c['pressed']};
+            }}
+            QSpinBox::down-button {{
+                subcontrol-position: bottom right;
+                border-bottom-right-radius: 4px;
+            }}
+            QSpinBox::up-button:hover, QSpinBox::down-button:hover {{
+                background: {c['hover']};
+            }}
+            QSpinBox::up-arrow {{
+                width: 0; height: 0;
+                border-left: 4px solid transparent;
+                border-right: 4px solid transparent;
+                border-bottom: 5px solid {c['text']};
+            }}
+            QSpinBox::down-arrow {{
+                width: 0; height: 0;
+                border-left: 4px solid transparent;
+                border-right: 4px solid transparent;
+                border-top: 5px solid {c['text']};
             }}
             QPushButton {{
                 background: {c['surface']}; color: {c['text']};

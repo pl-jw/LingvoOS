@@ -490,8 +490,8 @@
 - [x] Исходный текст стал заметнее: цвет `text` вместо `subtext`, размер 13px
 
 **Что дальше (DAY 11):**
-- [ ] История переводов: отдельное окно (QDialog) со списком, кликом для повторного показа popup
-- [ ] Сохранение истории между сессиями в JSON (`%APPDATA%/LingvoOS/history.json`)
+- [x] История переводов: отдельное окно (QDialog) со списком, кликом для повторного показа popup
+- [x] Сохранение истории между сессиями в JSON (`%APPDATA%/LingvoOS/history.json`)
 - [ ] Счётчик сессии в трее уже есть — добавить статистику: количество слов, топ языков
 - [ ] Рефакторинг `_build_ui()` в popup: разбить на приватные методы по зонам
 
@@ -503,3 +503,58 @@
 - Импорт внутри метода (`from src.ui.popup import _THEMES`) — избегает круговых импортов на уровне модуля
 
 > Подробный разбор: `docs/learning_notes/day_10_font_settings_dialog.md`
+
+---
+
+## DAY 11 — Окно истории + JSON-персистентность ✅
+
+**Дата:** 2026-05-12
+
+**Что сделано:**
+- [x] `src/core/history.py` — расширен до полноценного модуля с персистентностью:
+  - `HistoryEntry` получил поля `source_lang` и `target_lang` (с дефолтами `""`)
+  - `_history_path()` — путь к `%APPDATA%/LingvoOS/history.json`
+  - `save()` — сериализует `deque` в JSON, создаёт папку если нет
+  - `TranslationHistory.load(max_size)` — классметод; читает JSON, пропускает невалидные записи, graceful на любой ошибке
+  - Обратный порядок итерации при загрузке (`reversed(data)`) + `appendleft()` = сохраняется «новый первый»
+- [x] `src/ui/history_window.py` — `HistoryWindow(QDialog)`:
+  - Поиск: `QLineEdit` → `_filter()` скрывает/показывает items (case-insensitive)
+  - Список: `QListWidget` с `setAlternatingRowColors`, tooltip с полным текстом, `UserRole`-данные = `(original, translated)`
+  - Двойной клик → `entry_selected = pyqtSignal(str, str)` → `main.py` вызывает `popup.show_translation()`
+  - Нижняя строка: счётчик записей + кнопка «Очистить» (отключена при пустой истории) + «Закрыть»
+  - Тема: `_apply_theme()` импортирует `_THEMES` из `popup.py` (как в `FontSettingsDialog`)
+  - Единственный экземпляр: `_hw: list` в `main.py`, `finished.connect(lambda: _hw.clear())`
+- [x] `main.py` — интеграция:
+  - `history = TranslationHistory.load(max_size=100)` при старте
+  - `history.save()` после каждого успешного перевода (в `on_result`)
+  - `_hw[0].populate()` — обновляет открытое окно истории после нового перевода
+  - Меню трея «История» → «Открыть все…» → `open_history_window()`
+- [x] `tests/test_history.py` — 8 новых тестов:
+  - `test_add_with_lang_fields` — source_lang/target_lang сохраняются
+  - `history_path` фикстура — `monkeypatch.setattr("src.core.history._history_path", ...)`
+  - save создаёт файл, save/load roundtrip, save пишет валидный JSON
+  - load: нет файла, невалидный JSON, пропуск невалидных items, max_size
+- [x] `tests/test_history_window.py` — 19 тестов:
+  - Начальное состояние (пустая / с записями), счётчик, кнопка очистки
+  - Текст item и tooltip, UserRole-данные
+  - Фильтр: case-insensitive, скрывает/показывает, сброс
+  - Двойной клик: emit сигнала / нет данных → нет emit
+  - Очистка: опустошает список, отключает кнопку, обновляет счётчик
+  - populate() — обновление при внешних изменениях
+- [x] **Итог:** `pytest` → **131/131 passed**, живой тест ✓
+
+**Что дальше (DAY 12):**
+- [ ] Статистика: количество переведённых слов за сессию + за всё время (сохранять в JSON)
+- [ ] Топ-5 языков в отдельном разделе «Статистика» в меню трея
+- [ ] Рефакторинг `_build_ui()` в popup: разбить на 3 приватных метода (top_row, translation_area, bottom_row)
+
+**Что я узнал по Python (DAY 11):**
+- `monkeypatch.setattr("module.path._func", lambda: ...)` — лучший способ патчить функцию-фабрику пути в тестах. Путь в строке → патч работает независимо от того, как модуль был импортирован.
+- `@classmethod` vs фабричная функция: `TranslationHistory.load()` — классметод потому что создаёт и возвращает новый экземпляр класса. `cls(max_size)` внутри означает «тот же класс, даже если мы в подклассе».
+- `reversed(list)` при загрузке + `appendleft()` = порядок сохраняется. Альтернатива — `appendleft()` итерируя прямо, но тогда нужно думать в обратном направлении.
+- `QListWidgetItem.setData(Qt.ItemDataRole.UserRole, value)` — хранит любой Python-объект рядом с item, без отдельного словаря-маппинга.
+- `QDialog.finished` сигнал — испускается при любом закрытии (accept/reject/×). Удобно для cleanup: `w.finished.connect(lambda: _hw.clear())`.
+- `patch.object(instance, "method")` — патчит метод на конкретном объекте (не на классе). Нужно чтобы тест не писал в реальный файл.
+- Единственный экземпляр окна через `list`: `_hw = []`. Если окно открыто — `raise_()` и `activateWindow()`, иначе создаём и `append`. При закрытии — `_hw.clear()`.
+
+> Подробный разбор: `docs/learning_notes/day_11_history_window_persistence.md`

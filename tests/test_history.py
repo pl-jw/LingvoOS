@@ -5,7 +5,13 @@
 - deque(maxlen=N) автоматически удаляет старейшие элементы при превышении лимита.
 - appendleft() добавляет в начало — проверяем, что entries[0] = последний добавленный.
 - frozen=True у dataclass: объект нельзя изменить после создания, можно класть в set.
+- monkeypatch.setattr на функцию-фабрику пути (_history_path) изолирует I/O от реальной FS.
+- TranslationHistory.load() — классметод, создаёт новый объект; патчим путь до вызова.
 """
+import json
+import pytest
+from pathlib import Path
+
 from src.core.history import TranslationHistory, HistoryEntry
 
 
@@ -68,3 +74,92 @@ def test_duplicate_entries_allowed() -> None:
     h.add("hello", "Привет")
     h.add("hello", "Привет")
     assert len(h) == 2
+
+
+def test_add_with_lang_fields() -> None:
+    """add() принимает source_lang и target_lang."""
+    h = TranslationHistory()
+    h.add("hello", "Привет", source_lang="EN", target_lang="RU")
+    e = h.entries[0]
+    assert e.source_lang == "EN"
+    assert e.target_lang == "RU"
+
+
+# ---------------------------------------------------------------------------
+# Персистентность: save / load
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def history_path(tmp_path: Path, monkeypatch) -> Path:
+    """Перенаправляет _history_path() во временную директорию."""
+    path = tmp_path / "history.json"
+    monkeypatch.setattr("src.core.history._history_path", lambda: path)
+    return path
+
+
+def test_save_creates_file(history_path: Path) -> None:
+    h = TranslationHistory()
+    h.add("hello", "Привет", source_lang="EN", target_lang="RU")
+    h.save()
+    assert history_path.exists()
+
+
+def test_save_load_roundtrip(history_path: Path) -> None:
+    """Порядок записей сохраняется при сохранении и загрузке."""
+    h = TranslationHistory()
+    h.add("hello", "Привет", source_lang="EN", target_lang="RU")
+    h.add("world", "Мир")
+    h.save()
+
+    h2 = TranslationHistory.load()
+    assert len(h2) == 2
+    assert h2.entries[0].original == "world"   # последний добавленный = первый
+    assert h2.entries[1].original == "hello"
+    assert h2.entries[1].source_lang == "EN"
+    assert h2.entries[1].target_lang == "RU"
+
+
+def test_save_valid_json(history_path: Path) -> None:
+    """save() записывает корректный JSON."""
+    h = TranslationHistory()
+    h.add("hi", "привет")
+    h.save()
+    data = json.loads(history_path.read_text(encoding="utf-8"))
+    assert isinstance(data, list)
+    assert data[0]["original"] == "hi"
+    assert data[0]["translated"] == "привет"
+
+
+def test_load_missing_file(history_path: Path) -> None:
+    """load() при отсутствии файла возвращает пустую историю."""
+    # history_path не создан — файла нет
+    h = TranslationHistory.load()
+    assert len(h) == 0
+
+
+def test_load_invalid_json(history_path: Path) -> None:
+    """load() при повреждённом JSON возвращает пустую историю."""
+    history_path.write_text("not valid json", encoding="utf-8")
+    h = TranslationHistory.load()
+    assert len(h) == 0
+
+
+def test_load_skips_invalid_items(history_path: Path) -> None:
+    """load() пропускает элементы без обязательных ключей."""
+    data = [
+        {"original": "hi", "translated": "привет"},
+        {"bad": "item"},
+        {"original": "only_original"},   # нет translated
+    ]
+    history_path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    h = TranslationHistory.load()
+    assert len(h) == 1
+    assert h.entries[0].original == "hi"
+
+
+def test_load_respects_max_size(history_path: Path) -> None:
+    """load() не превышает переданный max_size."""
+    data = [{"original": f"w{i}", "translated": f"с{i}"} for i in range(10)]
+    history_path.write_text(json.dumps(data), encoding="utf-8")
+    h = TranslationHistory.load(max_size=3)
+    assert len(h) == 3

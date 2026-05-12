@@ -139,7 +139,7 @@ def main() -> int:
     phonetics    = Phonetics()
     tts          = TTS(voice=app_settings.tts_voice)
     mixer_ok     = init_pygame_mixer()
-    history      = TranslationHistory(max_size=10)
+    history      = TranslationHistory.load(max_size=100)
 
     executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="pipeline")
 
@@ -261,6 +261,22 @@ def main() -> int:
     tray_menu.addSeparator()
 
     # ── История ──
+    _hw: list = []   # ссылка на открытое окно истории (0 или 1 элемент)
+
+    def open_history_window() -> None:
+        from src.ui.history_window import HistoryWindow
+        if _hw:
+            _hw[0].raise_()
+            _hw[0].activateWindow()
+            return
+        w = HistoryWindow(history, theme=app_settings.theme)
+        w.entry_selected.connect(
+            lambda orig, trans: popup.show_translation(orig, trans)
+        )
+        w.finished.connect(lambda: _hw.clear())
+        _hw.append(w)
+        w.show()
+
     history_menu = tray_menu.addMenu("История")
     _empty_act = history_menu.addAction("(пусто)")
     _empty_act.setEnabled(False)
@@ -305,13 +321,16 @@ def main() -> int:
             act = history_menu.addAction("(пусто)")
             act.setEnabled(False)
             return
-        for entry in entries:
+        for entry in entries[:10]:   # в трее — последние 10
             orig_p  = entry.original[:22]   + "…" if len(entry.original)   > 22 else entry.original
             trans_p = entry.translated[:22] + "…" if len(entry.translated) > 22 else entry.translated
             act = history_menu.addAction(f"{orig_p}  →  {trans_p}")
             act.triggered.connect(
                 lambda checked, e=entry: popup.show_translation(e.original, e.translated)
             )
+        if len(entries) > 0:
+            history_menu.addSeparator()
+            history_menu.addAction("Открыть все…").triggered.connect(open_history_window)
 
     # --- Слоты ---
 
@@ -323,8 +342,15 @@ def main() -> int:
             ipa=result.ipa,
         )
         if not trans.is_error:
-            history.add(trans.source_text, trans.translated_text)
+            history.add(
+                trans.source_text, trans.translated_text,
+                source_lang=trans.source_lang,
+                target_lang=trans.target_lang,
+            )
+            history.save()
             _rebuild_history_menu()
+            if _hw and _hw[0].isVisible():
+                _hw[0].populate()
             _session_count[0] += 1
             tray.setToolTip(f"LingvoOS — переведено: {_session_count[0]}")
 
