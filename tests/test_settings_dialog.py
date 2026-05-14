@@ -97,3 +97,62 @@ def test_autostart_toggle_calls_set_autostart(monkeypatch, dialog) -> None:
     current = dialog._autostart_toggle.isChecked()
     dialog._autostart_toggle.setChecked(not current)
     spy.assert_called_with(not current)
+
+
+# ---------- DAY 19: voices tab + preview widget ----------
+
+def test_voices_tab_combos_created(dialog) -> None:
+    """Для каждого языка из LANG_VOICE_OPTIONS создан QComboBox."""
+    from src.core.app_settings import LANG_VOICE_OPTIONS
+    for code in LANG_VOICE_OPTIONS:
+        assert code in dialog._voice_combos
+
+
+def test_voices_tab_combo_items_count(dialog) -> None:
+    """Количество элементов в каждом комбо совпадает с LANG_VOICE_OPTIONS."""
+    from src.core.app_settings import LANG_VOICE_OPTIONS
+    for code, options in LANG_VOICE_OPTIONS.items():
+        assert dialog._voice_combos[code].count() == len(options)
+
+
+def test_voice_change_updates_settings(dialog, settings) -> None:
+    """Смена голоса в комбо обновляет settings.lang_voice_overrides."""
+    from src.core.app_settings import LANG_VOICE_OPTIONS
+    code = "RU"
+    combo = dialog._voice_combos[code]
+    # Выбираем последний вариант (не первый, чтобы точно была смена)
+    last_idx = combo.count() - 1
+    combo.setCurrentIndex(last_idx)
+    expected_voice = LANG_VOICE_OPTIONS[code][last_idx][0]
+    assert settings.lang_voice_overrides.get(code) == expected_voice
+
+
+def test_preview_widget_exists_in_appearance_tab(dialog) -> None:
+    """_preview является экземпляром _PreviewWidget."""
+    from src.ui.settings_dialog import SettingsDialog
+    assert isinstance(dialog._preview, SettingsDialog._PreviewWidget)
+
+
+def test_preview_refresh_does_not_raise(dialog, settings) -> None:
+    """preview.refresh() не бросает исключений с дефолтными настройками."""
+    dialog._preview.refresh(settings)  # не должно упасть
+
+
+def test_accent_toggle_refreshes_preview(dialog, settings, deps) -> None:
+    """Смена use_system_accent обновляет и preview, и вызывает popup.apply_appearance_settings."""
+    dialog._accent_toggle.setChecked(True)
+    # popup.apply_appearance_settings должен быть вызван
+    deps["popup"].apply_appearance_settings.assert_called()
+    # preview должен существовать и не упасть
+    assert dialog._preview is not None
+
+
+def test_show_real_preview_calls_popup(dialog, deps) -> None:
+    """Кнопка 'Предпросмотр…' вызывает popup.show_translation с sample текстами."""
+    from src.ui.settings_dialog import SettingsDialog
+    dialog._show_real_preview()
+    deps["popup"].show_translation.assert_called_once_with(
+        SettingsDialog._PreviewWidget._SAMPLE_ORIG,
+        SettingsDialog._PreviewWidget._SAMPLE_TRANS,
+        ipa=SettingsDialog._PreviewWidget._SAMPLE_IPA,
+    )

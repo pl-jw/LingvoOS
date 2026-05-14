@@ -30,6 +30,7 @@ from src.core.phonetics import Phonetics
 from src.core.tts import TTS, init_pygame_mixer
 from src.core.history import TranslationHistory
 from src.core.stats import TranslationStats
+from src.core.theme_watcher import ThemeWatcher
 from src.core.app_settings import (
     AppSettings, LANGUAGES, TTS_VOICES, LANG_VOICES, THEMES, SRC_VOICES, LOADING_WORDS,
 )
@@ -239,6 +240,8 @@ def main() -> int:
         dlg.finished.connect(lambda _: _sw.clear())
         _sw.append(dlg)
         dlg.show()
+        dlg.raise_()
+        dlg.activateWindow()
 
     tray_menu.addAction("Настройки…").triggered.connect(open_settings)
 
@@ -481,7 +484,10 @@ def main() -> int:
                     audio_bridge.src_ready.emit(audio_path_src, src_label)
 
                 tgt_lang = app_settings.target_lang
-                tgt_voice = LANG_VOICES.get(tgt_lang)
+                tgt_voice = (
+                    app_settings.lang_voice_overrides.get(tgt_lang)
+                    or LANG_VOICES.get(tgt_lang)
+                )
                 logger.debug(f"TTS tgt voice for {tgt_lang!r}: {tgt_voice!r}")
                 if tgt_voice:
                     audio_path_tgt = tts.synthesize(
@@ -530,29 +536,11 @@ def main() -> int:
     sel_capture.enabled = app_settings.selection_translate
     sel_capture.start()
 
-    # --- Polling системной темы и accent color (раз в 5 секунд) ---
-    _last_mode = [""]
-    _last_accent = [""]
-
-    def _poll_system_appearance() -> None:
-        from src.core.system_theme import read_system_theme_mode, read_accent_color
-        changed = False
-        if app_settings.theme == "auto":
-            new_mode = read_system_theme_mode()
-            if new_mode != _last_mode[0]:
-                _last_mode[0] = new_mode
-                changed = True
-        if app_settings.use_system_accent:
-            new_accent = read_accent_color()
-            if new_accent != _last_accent[0]:
-                _last_accent[0] = new_accent
-                changed = True
-        if changed:
-            popup.apply_appearance_settings(app_settings)
-
-    poll_timer = QTimer(app)
-    poll_timer.timeout.connect(_poll_system_appearance)
-    poll_timer.start(5000)
+    # --- Событийный мониторинг системной темы через WM_SETTINGCHANGE ---
+    theme_watcher = ThemeWatcher()
+    theme_watcher.theme_changed.connect(
+        lambda: popup.apply_appearance_settings(app_settings)
+    )
 
     def on_quit() -> None:
         logger.info("Shutting down...")

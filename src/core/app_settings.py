@@ -58,6 +58,24 @@ CLOSE_TIMEOUTS: list[tuple[int, str]] = [
     (30, "30 с"),
 ]
 
+# Варианты голосов для озвучки перевода — 2–3 голоса на язык.
+LANG_VOICE_OPTIONS: dict[str, list[tuple[str, str]]] = {
+    "RU":    [("ru-RU-DmitryNeural",   "Dmitry (муж.)"),
+              ("ru-RU-SvetlanaNeural",  "Svetlana (жен.)"),
+              ("ru-RU-DariyaNeural",    "Dariya (жен.)")],
+    "DE":    [("de-DE-ConradNeural",   "Conrad (муж.)"),
+              ("de-DE-KatjaNeural",    "Katja (жен.)")],
+    "FR":    [("fr-FR-HenriNeural",    "Henri (муж.)"),
+              ("fr-FR-DeniseNeural",   "Denise (жен.)")],
+    "ES":    [("es-ES-AlvaroNeural",   "Alvaro (муж.)"),
+              ("es-ES-ElviraNeural",   "Elvira (жен.)")],
+    "EN-GB": [("en-US-GuyNeural",      "Guy (США, муж.)"),
+              ("en-US-JennyNeural",    "Jenny (США, жен.)"),
+              ("en-GB-RyanNeural",     "Ryan (UK, муж.)")],
+    "HE":    [("he-IL-AvriNeural",     "Avri (муж.)"),
+              ("he-IL-HilaNeural",     "Hila (жен.)")],
+}
+
 HOTKEYS: list[tuple[str, str]] = [
     ("ctrl+shift+q", "Ctrl+Shift+Q"),
     ("ctrl+shift+w", "Ctrl+Shift+W"),
@@ -135,6 +153,8 @@ class AppSettings:
     selection_cooldown_ms: int  = 500
     # Использовать цвет акцента из Windows
     use_system_accent: bool = False
+    # Переопределения голосов для озвучки перевода: {lang_code: voice_id}
+    lang_voice_overrides: dict = field(default_factory=dict)
 
     @classmethod
     def load(cls) -> "AppSettings":

@@ -129,3 +129,28 @@ def test_load_tolerates_old_json_without_new_keys(tmp_path: Path) -> None:
     assert s.selection_min_len == 2
     assert s.selection_cooldown_ms == 500
     assert s.use_system_accent is False
+
+
+# --- DAY 19: lang_voice_overrides ---
+
+def test_lang_voice_overrides_default_is_empty_dict() -> None:
+    """lang_voice_overrides по умолчанию — пустой dict."""
+    s = AppSettings()
+    assert s.lang_voice_overrides == {}
+
+
+def test_lang_voice_overrides_roundtrip() -> None:
+    """lang_voice_overrides сохраняется и восстанавливается из JSON."""
+    overrides = {"RU": "ru-RU-SvetlanaNeural", "DE": "de-DE-KatjaNeural"}
+    s = AppSettings(lang_voice_overrides=overrides)
+    s.save()
+    s2 = AppSettings.load()
+    assert s2.lang_voice_overrides == overrides
+
+
+def test_lang_voice_overrides_missing_in_old_json_becomes_empty(tmp_path: Path) -> None:
+    """Старый JSON без lang_voice_overrides → пустой dict после загрузки."""
+    old = {"target_lang": "FR"}
+    (tmp_path / "settings.json").write_text(json.dumps(old), encoding="utf-8")
+    s = AppSettings.load()
+    assert s.lang_voice_overrides == {}

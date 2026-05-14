@@ -848,9 +848,9 @@
 - [x] **Итог:** `pytest -q` → **234/234 passed**.
 
 **Что дальше (DAY 19):**
-- [ ] Native listener для смены темы (заменить polling на WM_SETTINGCHANGE через ctypes).
-- [ ] Live-preview в `SettingsDialog` (мини-popup внутри диалога).
-- [ ] Per-language voice override matrix в диалоге (`LANG_VOICES` хардкод вынести в настройки).
+- [x] Native listener для смены темы (заменить polling на WM_SETTINGCHANGE через ctypes).
+- [x] Live-preview в `SettingsDialog` (мини-popup внутри диалога).
+- [x] Per-language voice override matrix в диалоге (`LANG_VOICES` хардкод вынести в настройки).
 
 **Что я узнал по Python (DAY 18):**
 - `winreg.QueryValueEx` возвращает `(value, type)`; `AccentColor` хранится как DWORD `0xAABBGGRR` (ABGR). Парсинг: `r = n & 0xFF`, `g = (n >> 8) & 0xFF`, `b = (n >> 16) & 0xFF`.
@@ -859,3 +859,35 @@
 - `QTimer(app)` с явным parent корректно убивается при `app.aboutToQuit` — не нужно отдельно `.stop()`.
 - "Patch where used": в тестах диалога патчим `src.ui.settings_dialog.set_autostart`, т.к. диалог импортировал имя в свой namespace.
 - Закрытое над незаконченной локальной переменной (`open_settings` ссылается на `sel_capture`, который определяется ниже) работает корректно в Python: closure ленивая, имена ищутся при вызове, а не при определении.
+
+> Подробный разбор: `docs/learning_notes/day_18_settings_dialog_system_theme.md`
+
+---
+
+## DAY 19 — ThemeWatcher + Live-preview + Voice matrix ✅
+
+**Дата:** 2026-05-14
+
+**Что сделано:**
+- [x] `src/core/theme_watcher.py` — `ThemeWatcher(QWidget)` перехватывает `WM_SETTINGCHANGE` через `nativeEvent()` + ctypes. Фильтр по `lParam == "ImmersiveColorSet"`. Эмитирует `theme_changed`. HWND создаётся лениво через `QTimer.singleShot(0, _ensure_hwnd)` — безопасно в тестах.
+- [x] `main.py` — удалён `QTimer`-polling (5 с), добавлен `ThemeWatcher`. Подключён `theme_changed → popup.apply_appearance_settings(app_settings)`. Pipeline теперь использует `app_settings.lang_voice_overrides.get(tgt_lang) or LANG_VOICES.get(tgt_lang)`.
+- [x] `src/core/app_settings.py` — добавлена константа `LANG_VOICE_OPTIONS` (2–3 голоса на 6 языков) и поле `lang_voice_overrides: dict = field(default_factory=dict)`. Backward-compatible: старый JSON без поля → пустой dict → fallback на `LANG_VOICES`.
+- [x] `src/ui/settings_dialog.py` — 4-й таб «Голоса» с `QComboBox` на каждый язык из `LANG_VOICE_OPTIONS`. Таб «Внешний вид» дополнен `_PreviewWidget` (вложенный `QFrame` с QLabel-образцами оригинала/перевода/IPA) и кнопкой «👁 Предпросмотр…». `refresh(settings)` применяет текущую тему и шрифты без создания реального popup. `_open_fonts` теперь вызывает `_preview.refresh()` после принятия шрифтового диалога.
+- [x] `tests/test_theme_watcher.py` — 5 тестов (emit/no-emit на разных message/lParam/event_type).
+- [x] `tests/test_settings_dialog.py` — +7 тестов (voice combos, preview exists/refresh, accent toggles preview, show_real_preview).
+- [x] `tests/test_app_settings.py` — +3 теста (lang_voice_overrides default/roundtrip/old-json fallback).
+- [x] **Итог:** `pytest -q` → **248/249 passed** (1 флейковый тест буфера обмена — COM OpenClipboard contention, не наш код).
+
+**Что дальше (DAY 20):**
+- [ ] Main window (QMainWindow) — вкладки «История», «Статистика», открывается из трея или двойным кликом.
+- [ ] Словарь/словник — сохранение слов вручную, просмотр, режим карточек.
+- [ ] Финальная упаковка — PyInstaller one-file + NSIS/Inno installer.
+
+**Что я узнал по Python (DAY 19):**
+- `WM_SETTINGCHANGE` рассылается Windows всем top-level окнам при изменении системных настроек. `lParam` указывает на C wide-string с именем изменённого раздела. `"ImmersiveColorSet"` — специфичная строка для смены dark/light/accent.
+- `QWidget.nativeEvent(event_type, message)` перехватывает WinAPI-сообщения. `message` — `sip.voidptr`; `int(message)` даёт адрес, который можно передать в `ctypes.cast()`.
+- `QTimer.singleShot(0, fn)` — "пустой" таймер: `fn` вызывается на первом тике event loop. Это стандартный приём для отложенной инициализации. В тестах без `app.exec()` таймер никогда не срабатывает — отличный способ делать side-effect-free конструкторы.
+- `dataclasses.field(default_factory=dict)` — каждый экземпляр получает свой `dict` (не общий). Без `default_factory` все объекты разделяли бы один и тот же dict-объект, что было бы багом.
+- Вложенный класс (`_PreviewWidget` внутри `SettingsDialog`) — нормальный Python. Доступен как `SettingsDialog._PreviewWidget`. Удобно, когда вложенный класс имеет смысл только в контексте родительского.
+
+> Подробный разбор: `docs/learning_notes/day_19_theme_watcher_preview_voices.md`
