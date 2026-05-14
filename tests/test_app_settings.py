@@ -107,3 +107,25 @@ def test_popup_close_timeout_roundtrip() -> None:
 def test_selection_translate_defaults_to_false() -> None:
     """selection_translate по умолчанию отключён."""
     assert AppSettings().selection_translate is False
+
+
+# --- DAY 18: новые поля ---
+
+def test_new_fields_have_defaults() -> None:
+    """selection_min_len=2, selection_cooldown_ms=500, use_system_accent=False."""
+    s = AppSettings()
+    assert s.selection_min_len == 2
+    assert s.selection_cooldown_ms == 500
+    assert s.use_system_accent is False
+
+
+def test_load_tolerates_old_json_without_new_keys(tmp_path: Path) -> None:
+    """Старый settings.json без новых полей грузится без ошибок, новые поля = дефолты."""
+    old = {"target_lang": "DE", "theme": "light", "hotkey": "ctrl+shift+w"}
+    (tmp_path / "settings.json").write_text(json.dumps(old), encoding="utf-8")
+    s = AppSettings.load()
+    assert s.target_lang == "DE"
+    assert s.hotkey == "ctrl+shift+w"
+    assert s.selection_min_len == 2
+    assert s.selection_cooldown_ms == 500
+    assert s.use_system_accent is False

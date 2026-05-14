@@ -47,6 +47,7 @@ LANG_VOICES: dict[str, str] = {
 THEMES: list[tuple[str, str]] = [
     ("dark",  "Тёмная"),
     ("light", "Светлая"),
+    ("auto",  "Авто (как в Windows)"),
 ]
 
 CLOSE_TIMEOUTS: list[tuple[int, str]] = [
@@ -129,6 +130,11 @@ class AppSettings:
     popup_close_timeout: int = 0
     # Авто-перевод при выделении текста с зажатым Space
     selection_translate: bool = False
+    # Фильтры авто-перевода по выделению
+    selection_min_len:     int  = 2
+    selection_cooldown_ms: int  = 500
+    # Использовать цвет акцента из Windows
+    use_system_accent: bool = False
 
     @classmethod
     def load(cls) -> "AppSettings":
