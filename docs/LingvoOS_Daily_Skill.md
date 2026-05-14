@@ -831,3 +831,31 @@
 - `KeyCode.from_char('c')` vs `Key.ctrl` — для `Controller.press()` буквы передаются через `KeyCode.from_char()`, не как строка. `Key.ctrl` — enum для модификаторов.
 
 > Подробный разбор: `docs/learning_notes/day_17_tts_pause_selection_capture.md`
+
+## DAY 18 — Settings dialog + system theme + selection filters ✅
+
+**Дата:** 2026-05-14
+
+**Что сделано:**
+- [x] `src/core/system_theme.py` — `read_system_theme_mode()` / `read_accent_color()` через `winreg` с lazy-import и safe fallback (`"dark"` / `"#89B4FA"`).
+- [x] `src/core/app_settings.py` — 3 новых поля (`selection_min_len`, `selection_cooldown_ms`, `use_system_accent`) + `"auto"` в `THEMES`.
+- [x] `src/core/capture.py` — `SelectionCaptureService(min_len, cooldown_ms)`: фильтрация по длине и `time.monotonic`-cooldown в `_read_selection`; clipboard-read вынесен в `_grab_clipboard_text` для удобной мокировки.
+- [x] `src/ui/popup.py` — рефакторинг `_THEMES` (`blue` → `accent`), новый `apply_appearance_settings(settings)`, `_resolve_theme_name("auto")` через `system_theme`. `_accent_override` подменяет ключ `accent` в палитре.
+- [x] `src/ui/history_window.py` — миграция на ключ `accent` (попался под общий рефакторинг).
+- [x] `src/ui/settings_dialog.py` — `SettingsDialog` с тремя табами (Захват / Внешний вид / Запуск), live-apply без OK/Cancel.
+- [x] `main.py` — трей-меню перестроено: Хоткей / Переводить выделение / Закрыть через… / Шрифты / Автозапуск удалены, появилась единая «Настройки…». `QTimer(5000)` опрашивает Windows light/dark + accent color, перерисовывает popup при изменении.
+- [x] Тесты: **+19** (system_theme ×7, capture ×4, popup ×3, settings_dialog ×6, app_settings ×2 — приближённо к плану).
+- [x] **Итог:** `pytest -q` → **234/234 passed**.
+
+**Что дальше (DAY 19):**
+- [ ] Native listener для смены темы (заменить polling на WM_SETTINGCHANGE через ctypes).
+- [ ] Live-preview в `SettingsDialog` (мини-popup внутри диалога).
+- [ ] Per-language voice override matrix в диалоге (`LANG_VOICES` хардкод вынести в настройки).
+
+**Что я узнал по Python (DAY 18):**
+- `winreg.QueryValueEx` возвращает `(value, type)`; `AccentColor` хранится как DWORD `0xAABBGGRR` (ABGR). Парсинг: `r = n & 0xFF`, `g = (n >> 8) & 0xFF`, `b = (n >> 16) & 0xFF`.
+- Lazy `import winreg` внутри функции + `monkeypatch.setitem(sys.modules, "winreg", fake)` + `importlib.reload` в тестах — позволяют гонять Windows-only код на Linux/CI.
+- `monkeypatch.setattr("src.core.capture.time.sleep", ...)` патчит модуль `time` ГЛОБАЛЬНО (через единый объект в `sys.modules`), а не атрибут модуля `capture`. Если тесту нужен «реальный sleep» — лучше двигать `_last_capture_ts` руками.
+- `QTimer(app)` с явным parent корректно убивается при `app.aboutToQuit` — не нужно отдельно `.stop()`.
+- "Patch where used": в тестах диалога патчим `src.ui.settings_dialog.set_autostart`, т.к. диалог импортировал имя в свой namespace.
+- Закрытое над незаконченной локальной переменной (`open_settings` ссылается на `sel_capture`, который определяется ниже) работает корректно в Python: closure ленивая, имена ищутся при вызове, а не при определении.
