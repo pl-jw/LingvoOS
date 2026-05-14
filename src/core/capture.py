@@ -182,13 +182,16 @@ class SelectionCaptureService:
         sel.stop()
     """
 
-    def __init__(self) -> None:
+    def __init__(self, min_len: int = 2, cooldown_ms: int = 500) -> None:
         self._callback: Optional[Callable[[str], None]] = None
         self._kb_listener: Optional[Listener] = None
         self._mouse_listener = None
         self._pressed: set = set()
         self._mouse_down_pos: Optional[tuple] = None
         self.enabled: bool = False
+        self.min_len: int = min_len
+        self.cooldown_ms: int = cooldown_ms
+        self._last_capture_ts: float = 0.0
 
     def on_capture(self, callback: Callable[[str], None]) -> None:
         self._callback = callback
@@ -242,24 +245,41 @@ class SelectionCaptureService:
             return
         self._read_selection()
 
+    def _grab_clipboard_text(self, old: str) -> str:
+        """Жмёт Ctrl+C, ждёт OS-обработки, читает буфер.
+        Восстанавливать буфер должен вызывающий код.
+        """
+        time.sleep(0.05)
+        ctrl = KbdController()
+        ctrl.press(Key.ctrl)
+        ctrl.press(KeyCode.from_char('c'))
+        ctrl.release(KeyCode.from_char('c'))
+        ctrl.release(Key.ctrl)
+        time.sleep(0.1)
+        return pyperclip.paste()
+
     def _read_selection(self) -> None:
-        """Читает выделенный текст через Ctrl+C. Сохраняет и восстанавливает буфер."""
+        """Читает выделенный текст через Ctrl+C. Сохраняет и восстанавливает буфер.
+
+        Фильтры: пустой/whitespace, совпадение со старым буфером,
+        len < min_len, повторный вызов внутри cooldown_ms.
+        """
         try:
             old = pyperclip.paste()
         except Exception:
             old = ""
         try:
-            time.sleep(0.05)
-            ctrl = KbdController()
-            ctrl.press(Key.ctrl)
-            ctrl.press(KeyCode.from_char('c'))
-            ctrl.release(KeyCode.from_char('c'))
-            ctrl.release(Key.ctrl)
-            time.sleep(0.1)
-            text = pyperclip.paste()
-            if text and text.strip() and text != old:
-                if self._callback is not None:
-                    self._callback(text)
+            text = self._grab_clipboard_text(old)
+            if not text or not text.strip() or text == old:
+                return
+            if len(text.strip()) < self.min_len:
+                return
+            now = time.monotonic()
+            if (now - self._last_capture_ts) * 1000 < self.cooldown_ms:
+                return
+            self._last_capture_ts = now
+            if self._callback is not None:
+                self._callback(text)
         except Exception as e:
             logger.error(f"SelectionCapture: ошибка чтения выделения: {e}")
         finally:

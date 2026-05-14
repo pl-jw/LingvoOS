@@ -237,6 +237,74 @@ def test_selection_no_trigger_no_drag(sel_capture, monkeypatch) -> None:
     assert captured == []
 
 
+# --- DAY 18: фильтры min_len и cooldown_ms ---
+
+def test_selection_skips_when_below_min_len(monkeypatch) -> None:
+    """Текст короче min_len → callback НЕ вызывается."""
+    svc = SelectionCaptureService(min_len=5)
+    svc.enabled = True
+    called = []
+    svc.on_capture(called.append)
+
+    monkeypatch.setattr("src.core.capture.pyperclip.paste", lambda: "old")
+    monkeypatch.setattr("src.core.capture.pyperclip.copy", lambda x: None)
+    monkeypatch.setattr("src.core.capture.time.sleep", lambda x: None)
+    monkeypatch.setattr(svc, "_grab_clipboard_text", lambda old: "hi")
+    svc._read_selection()
+    assert called == []
+
+
+def test_selection_blocks_within_cooldown(monkeypatch) -> None:
+    """Второй вызов внутри cooldown_ms → callback НЕ вызывается повторно."""
+    svc = SelectionCaptureService(min_len=1, cooldown_ms=500)
+    svc.enabled = True
+    called = []
+    svc.on_capture(called.append)
+
+    monkeypatch.setattr("src.core.capture.pyperclip.paste", lambda: "")
+    monkeypatch.setattr("src.core.capture.pyperclip.copy", lambda x: None)
+    monkeypatch.setattr("src.core.capture.time.sleep", lambda x: None)
+    monkeypatch.setattr(svc, "_grab_clipboard_text", lambda old: "hello world")
+    svc._read_selection()
+    svc._read_selection()
+    assert len(called) == 1
+
+
+def test_selection_fires_after_cooldown(monkeypatch) -> None:
+    """Если прошлый capture был давно (> cooldown_ms) → callback вызывается."""
+    svc = SelectionCaptureService(min_len=1, cooldown_ms=500)
+    svc.enabled = True
+    called = []
+    svc.on_capture(called.append)
+
+    monkeypatch.setattr("src.core.capture.pyperclip.paste", lambda: "")
+    monkeypatch.setattr("src.core.capture.pyperclip.copy", lambda x: None)
+    monkeypatch.setattr("src.core.capture.time.sleep", lambda x: None)
+    monkeypatch.setattr(svc, "_grab_clipboard_text", lambda old: "hello")
+    # Имитируем «прошлый capture был давно» — двигаем timestamp в прошлое.
+    import time as _t
+    svc._last_capture_ts = _t.monotonic() - 10.0
+    svc._read_selection()
+    assert called == ["hello"]
+
+
+def test_selection_attributes_mutable(monkeypatch) -> None:
+    """Атрибуты min_len/cooldown_ms можно менять на лету."""
+    svc = SelectionCaptureService(min_len=10)
+    svc.min_len = 1
+    svc.cooldown_ms = 0
+    svc.enabled = True
+    called = []
+    svc.on_capture(called.append)
+
+    monkeypatch.setattr("src.core.capture.pyperclip.paste", lambda: "")
+    monkeypatch.setattr("src.core.capture.pyperclip.copy", lambda x: None)
+    monkeypatch.setattr("src.core.capture.time.sleep", lambda x: None)
+    monkeypatch.setattr(svc, "_grab_clipboard_text", lambda old: "x")
+    svc._read_selection()
+    assert called == ["x"]
+
+
 def test_selection_restores_clipboard(sel_capture, monkeypatch) -> None:
     """Буфер обмена восстанавливается после чтения выделения."""
     restored = []
