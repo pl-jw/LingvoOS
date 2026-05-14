@@ -30,10 +30,8 @@ from src.core.phonetics import Phonetics
 from src.core.tts import TTS, init_pygame_mixer
 from src.core.history import TranslationHistory
 from src.core.stats import TranslationStats
-from src.core.autostart import is_autostart_enabled, set_autostart
 from src.core.app_settings import (
     AppSettings, LANGUAGES, TTS_VOICES, LANG_VOICES, THEMES, SRC_VOICES, LOADING_WORDS,
-    HOTKEYS, CLOSE_TIMEOUTS,
 )
 
 
@@ -134,7 +132,7 @@ def main() -> int:
     # --- Компоненты ---
     app_settings = AppSettings.load()
     popup        = TranslationPopup()
-    popup.apply_theme(app_settings.theme)
+    popup.apply_appearance_settings(app_settings)
     popup.apply_font_settings(app_settings)
     translator   = Translator(api_key=settings.deepl_api_key)
     phonetics    = Phonetics()
@@ -216,72 +214,33 @@ def main() -> int:
     def on_theme_changed(action) -> None:
         app_settings.theme = action.data()
         app_settings.save()
-        popup.apply_theme(app_settings.theme)
+        popup.apply_appearance_settings(app_settings)
         logger.info(f"Тема: {app_settings.theme}")
 
     theme_group.triggered.connect(on_theme_changed)
 
-    # ── Хоткей ──
-    hotkey_menu  = tray_menu.addMenu("Хоткей")
-    hotkey_group = QActionGroup(hotkey_menu)
-    hotkey_group.setExclusive(True)
-    for hk_id, hk_label in HOTKEYS:
-        act = hotkey_menu.addAction(hk_label)
-        act.setCheckable(True)
-        act.setChecked(hk_id == app_settings.hotkey)
-        act.setData(hk_id)
-        hotkey_group.addAction(act)
-
-    def on_hotkey_changed(action) -> None:
-        app_settings.hotkey = action.data()
-        app_settings.save()
-        _start_capture(app_settings.hotkey)
-        logger.info(f"Хоткей: {app_settings.hotkey}")
-
-    hotkey_group.triggered.connect(on_hotkey_changed)
-
-    # ── Переводить выделение ──
-    sel_action = tray_menu.addAction("Переводить выделение (Space+drag)")
-    sel_action.setCheckable(True)
-    sel_action.setChecked(app_settings.selection_translate)
-
-    # ── Закрыть через… ──
-    close_menu  = tray_menu.addMenu("Закрыть через…")
-    close_group = QActionGroup(close_menu)
-    close_group.setExclusive(True)
-    for timeout_val, timeout_label in CLOSE_TIMEOUTS:
-        act = close_menu.addAction(timeout_label)
-        act.setCheckable(True)
-        act.setChecked(timeout_val == app_settings.popup_close_timeout)
-        act.setData(timeout_val)
-        close_group.addAction(act)
-
-    def on_close_timeout_changed(action) -> None:
-        app_settings.popup_close_timeout = action.data()
-        app_settings.save()
-        logger.info(f"Таймаут закрытия: {app_settings.popup_close_timeout} с")
-
-    close_group.triggered.connect(on_close_timeout_changed)
-
-    # ── Шрифты ──
-    def open_font_settings() -> None:
-        from PyQt6.QtWidgets import QDialog
-        from src.ui.font_settings_dialog import FontSettingsDialog
-        dlg = FontSettingsDialog(app_settings, theme=app_settings.theme)
-        if dlg.exec() == QDialog.DialogCode.Accepted:
-            dlg.apply_to(app_settings)
-            app_settings.save()
-            popup.apply_font_settings(app_settings)
-
-    tray_menu.addAction("Шрифты...").triggered.connect(open_font_settings)
-
     tray_menu.addSeparator()
 
-    # ── Автозапуск ──
-    autostart_act = tray_menu.addAction("Запуск при старте Windows")
-    autostart_act.setCheckable(True)
-    autostart_act.setChecked(is_autostart_enabled())
-    autostart_act.triggered.connect(lambda checked: set_autostart(checked))
+    # ── Настройки… ── (хоткей / выделение / закрытие / шрифты / автозапуск)
+    _sw: list = []   # одно открытое окно настроек
+
+    def open_settings() -> None:
+        from src.ui.settings_dialog import SettingsDialog
+        if _sw:
+            _sw[0].raise_()
+            _sw[0].activateWindow()
+            return
+        dlg = SettingsDialog(
+            app_settings,
+            popup=popup,
+            sel_capture=sel_capture,
+            on_hotkey_change=_start_capture,
+        )
+        dlg.finished.connect(lambda _: _sw.clear())
+        _sw.append(dlg)
+        dlg.show()
+
+    tray_menu.addAction("Настройки…").triggered.connect(open_settings)
 
     # ── Статистика ──
     def show_stats() -> None:
@@ -563,17 +522,37 @@ def main() -> int:
     _start_capture(app_settings.hotkey)
 
     # --- Захват по выделению ---
-    sel_capture = SelectionCaptureService()
+    sel_capture = SelectionCaptureService(
+        min_len=app_settings.selection_min_len,
+        cooldown_ms=app_settings.selection_cooldown_ms,
+    )
     sel_capture.on_capture(capture_bridge.text_captured.emit)
     sel_capture.enabled = app_settings.selection_translate
     sel_capture.start()
 
-    def on_sel_toggle(checked: bool) -> None:
-        app_settings.selection_translate = checked
-        app_settings.save()
-        sel_capture.enabled = checked
+    # --- Polling системной темы и accent color (раз в 5 секунд) ---
+    _last_mode = [""]
+    _last_accent = [""]
 
-    sel_action.triggered.connect(on_sel_toggle)
+    def _poll_system_appearance() -> None:
+        from src.core.system_theme import read_system_theme_mode, read_accent_color
+        changed = False
+        if app_settings.theme == "auto":
+            new_mode = read_system_theme_mode()
+            if new_mode != _last_mode[0]:
+                _last_mode[0] = new_mode
+                changed = True
+        if app_settings.use_system_accent:
+            new_accent = read_accent_color()
+            if new_accent != _last_accent[0]:
+                _last_accent[0] = new_accent
+                changed = True
+        if changed:
+            popup.apply_appearance_settings(app_settings)
+
+    poll_timer = QTimer(app)
+    poll_timer.timeout.connect(_poll_system_appearance)
+    poll_timer.start(5000)
 
     def on_quit() -> None:
         logger.info("Shutting down...")

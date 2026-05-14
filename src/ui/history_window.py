@@ -233,7 +233,7 @@ class CompareDialog(QDialog):
             QDialog   {{ background: {bg}; }}
             QLabel    {{ color: {c['text']}; background: transparent; }}
             QLabel#lang_tag  {{ color: {c['subtext']}; font-size: 11px; }}
-            QLabel#trans_label {{ color: {c['blue']}; }}
+            QLabel#trans_label {{ color: {c['accent']}; }}
             QFrame#hdivider {{ background: {c['surface']}; max-height: 1px; border: none; }}
             QFrame#vdivider {{ background: {c['surface']}; max-width:  1px; border: none; }}
             QPushButton {{
@@ -509,7 +509,7 @@ class HistoryWindow(QDialog):
         c = _THEMES.get(theme, _THEMES["dark"])
         bg = c["bg"].name()
         self._delegate.set_colors(
-            hl_bg=c["blue"],
+            hl_bg=c["accent"],
             hl_fg=bg,
             dim_fg=c["subtext"],
         )
@@ -537,7 +537,7 @@ class HistoryWindow(QDialog):
                 background: {c['hover']};
             }}
             QListWidget::item:selected {{
-                background: {c['blue']}; color: {bg};
+                background: {c['accent']}; color: {bg};
             }}
             QLabel {{
                 color: {c['subtext']}; background: transparent;
