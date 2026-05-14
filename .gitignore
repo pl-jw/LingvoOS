@@ -1,3 +1,6 @@
+# Visual companion
+.superpowers/
+
 # Python
 __pycache__/
 *.py[cod]
