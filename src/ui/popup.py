@@ -30,7 +30,7 @@ _THEMES: dict[str, dict] = {
         "surface": "#313244",
         "text":    "#CDD6F4",
         "subtext": "#585B70",
-        "blue":    "#89B4FA",
+        "accent":  "#89B4FA",
         "red":     "#F38BA8",
         "hover":   "#45475A",
         "pressed": "#585B70",
@@ -40,12 +40,20 @@ _THEMES: dict[str, dict] = {
         "surface": "#CCD0DA",
         "text":    "#4C4F69",
         "subtext": "#6C6F85",
-        "blue":    "#1E66F5",
+        "accent":  "#1E66F5",
         "red":     "#D20F39",
         "hover":   "#BCC0CC",
         "pressed": "#ACB0BE",
     },
 }
+
+
+def _resolve_theme_name(name: str) -> str:
+    """Резолвит 'auto' → текущий режим Windows. Остальные имена — как есть."""
+    if name == "auto":
+        from src.core.system_theme import read_system_theme_mode
+        return read_system_theme_mode()
+    return name
 
 
 class TranslationPopup(QWidget):
@@ -99,6 +107,7 @@ class TranslationPopup(QWidget):
 
         self._bg: QColor = _THEMES["dark"]["bg"]
         self._current_theme: str = "dark"
+        self._accent_override: Optional[str] = None
         self._separators: list[QFrame] = []
 
         # Настраиваемые шрифты (переопределяются через apply_font_settings)
@@ -360,7 +369,9 @@ class TranslationPopup(QWidget):
     def _on_pin_clicked(self) -> None:
         self._pinned = not self._pinned
         self._btn_pin.setText("●" if self._pinned else "○")
-        colors = _THEMES.get(self._current_theme, _THEMES["dark"])
+        colors = dict(_THEMES.get(_resolve_theme_name(self._current_theme), _THEMES["dark"]))
+        if self._accent_override:
+            colors["accent"] = self._accent_override
         self._update_pin_style(colors)
 
     def arm_close_timer(self, timeout_sec: int) -> None:
@@ -380,13 +391,13 @@ class TranslationPopup(QWidget):
         return self._pinned
 
     def _update_pin_style(self, c: dict) -> None:
-        color = c["blue"] if self._pinned else c["subtext"]
+        color = c["accent"] if self._pinned else c["subtext"]
         self._btn_pin.setStyleSheet(f"""
             QPushButton {{
                 background: transparent; color: {color};
                 border: none; font-size: 13px; padding: 0;
             }}
-            QPushButton:hover {{ color: {c['blue']}; }}
+            QPushButton:hover {{ color: {c['accent']}; }}
         """)
 
     def _make_separator(self) -> QFrame:
@@ -400,12 +411,28 @@ class TranslationPopup(QWidget):
     # ------------------------------------------------------------------
 
     def apply_theme(self, theme: str) -> None:
-        """Переключает цветовую схему. Вызывать из main.py при смене темы."""
+        """Переключает цветовую схему. theme='auto' резолвится в dark/light по Windows.
+        Если установлен _accent_override — заменяет ключ 'accent' в палитре.
+        """
         self._current_theme = theme
-        colors = _THEMES.get(theme, _THEMES["dark"])
+        resolved = _resolve_theme_name(theme)
+        colors = dict(_THEMES.get(resolved, _THEMES["dark"]))
+        if self._accent_override:
+            colors["accent"] = self._accent_override
         self._bg = colors["bg"]
         self._apply_styles(colors)
         self.update()
+
+    def apply_appearance_settings(self, app_settings) -> None:
+        """Применяет тему + опциональный системный accent color.
+        Единая точка входа для main.py и SettingsDialog.
+        """
+        if getattr(app_settings, "use_system_accent", False):
+            from src.core.system_theme import read_accent_color
+            self._accent_override = read_accent_color()
+        else:
+            self._accent_override = None
+        self.apply_theme(app_settings.theme)
 
     def apply_font_settings(self, settings) -> None:
         """Применяет кастомные настройки шрифтов. Вызывать из main.py."""
@@ -417,7 +444,9 @@ class TranslationPopup(QWidget):
         self._trans_font_size      = settings.trans_font_size
         self._trans_color_override = settings.trans_color
         self._trans_font_style     = settings.trans_font_style
-        colors = _THEMES.get(self._current_theme, _THEMES["dark"])
+        colors = dict(_THEMES.get(_resolve_theme_name(self._current_theme), _THEMES["dark"]))
+        if self._accent_override:
+            colors["accent"] = self._accent_override
         self._apply_styles(colors)
 
     def _apply_styles(self, c: dict) -> None:
@@ -451,7 +480,7 @@ class TranslationPopup(QWidget):
             f"color: {trans_color}; background: transparent;"
         )
         self._label_ipa.setStyleSheet(
-            f"color: {c['blue']}; font-size: 11px;"
+            f"color: {c['accent']}; font-size: 11px;"
             " font-style: italic; background: transparent;"
         )
         btn_style = f"""

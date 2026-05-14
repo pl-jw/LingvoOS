@@ -421,3 +421,37 @@ def test_enable_src_resets_to_idle(popup: TranslationPopup) -> None:
     popup.enable_src_button()
     assert popup._src_state == "idle"
     assert popup._btn_play_src.text() == "▶ EN"
+
+
+# --- DAY 18: auto theme + system accent ---
+
+def test_apply_theme_auto_resolves_to_system(monkeypatch, popup: TranslationPopup) -> None:
+    """theme='auto' резолвится через system_theme.read_system_theme_mode."""
+    from src.core import system_theme
+    monkeypatch.setattr(system_theme, "read_system_theme_mode", lambda: "light")
+    popup.apply_theme("auto")
+    assert popup._current_theme == "auto"
+    # Светлая тема — фон НЕ #1E1E2E (тёмный)
+    assert popup._bg.name().lower() != "#1e1e2e"
+
+
+def test_apply_appearance_settings_uses_system_accent(monkeypatch, popup: TranslationPopup) -> None:
+    """use_system_accent=True → _accent_override берётся из read_accent_color."""
+    from src.core import system_theme
+    monkeypatch.setattr(system_theme, "read_accent_color", lambda: "#FF5733")
+
+    class FakeSettings:
+        theme = "dark"
+        use_system_accent = True
+
+    popup.apply_appearance_settings(FakeSettings())
+    assert popup._accent_override == "#FF5733"
+
+
+def test_apply_appearance_settings_no_override_when_flag_off(popup: TranslationPopup) -> None:
+    """use_system_accent=False → _accent_override остаётся None."""
+    class FakeSettings:
+        theme = "dark"
+        use_system_accent = False
+    popup.apply_appearance_settings(FakeSettings())
+    assert popup._accent_override is None
