@@ -30,6 +30,7 @@ from src.core.phonetics import Phonetics
 from src.core.tts import TTS, init_pygame_mixer
 from src.core.history import TranslationHistory
 from src.core.stats import TranslationStats
+from src.core.dictionary import Dictionary
 from src.core.theme_watcher import ThemeWatcher
 from src.core.app_settings import (
     AppSettings, LANGUAGES, TTS_VOICES, LANG_VOICES, THEMES, SRC_VOICES, LOADING_WORDS,
@@ -141,6 +142,7 @@ def main() -> int:
     mixer_ok     = init_pygame_mixer()
     history      = TranslationHistory.load(max_size=100)
     stats        = TranslationStats.load()
+    dictionary   = Dictionary.load()
 
     executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="pipeline")
 
@@ -162,6 +164,37 @@ def main() -> int:
 
     title_act = tray_menu.addAction("LingvoOS")
     title_act.setEnabled(False)
+    tray_menu.addSeparator()
+
+    # ── Главное окно ──
+    _mw: list = []   # ссылка на открытое главное окно (0 или 1 элемент)
+
+    def open_main_window() -> None:
+        from src.ui.main_window import MainWindow
+        if _mw:
+            _mw[0].raise_()
+            _mw[0].activateWindow()
+            return
+        w = MainWindow(
+            history=history,
+            stats=stats,
+            dictionary=dictionary,
+            app_settings=app_settings,
+            translator=translator,
+            phonetics=phonetics,
+            tts=tts,
+            executor=executor,
+        )
+        if app_settings.main_win_w > 0:
+            w.setGeometry(
+                app_settings.main_win_x, app_settings.main_win_y,
+                app_settings.main_win_w, app_settings.main_win_h,
+            )
+        w.destroyed.connect(lambda: _mw.clear())
+        _mw.append(w)
+        w.show()
+
+    tray_menu.addAction("Главное окно…").triggered.connect(open_main_window)
     tray_menu.addSeparator()
 
     # ── Подменю «Язык перевода» ──
@@ -306,8 +339,7 @@ def main() -> int:
         """Открывает окно истории с фокусом на поле поиска."""
         open_history_window()
         if _hw:
-            _hw[0]._search.setFocus()
-            _hw[0]._search.selectAll()
+            _hw[0].focus_search()
 
     history_menu = tray_menu.addMenu("История")
     _empty_act = history_menu.addAction("(пусто)")
@@ -390,6 +422,8 @@ def main() -> int:
             _rebuild_history_menu()
             if _hw and _hw[0].isVisible():
                 _hw[0].populate()
+            if _mw and _mw[0].isVisible():
+                _mw[0].populate_history()
             stats.add(trans.source_text, trans.target_lang)
             stats.save()
             total = sum(stats.lang_counts.values())

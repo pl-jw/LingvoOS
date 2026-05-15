@@ -11,18 +11,22 @@
   иначе символы <, >, & ломают разметку.
 - editorEvent() + isinstance(event, QMouseEvent) — реакция на клик по области
   звезды внутри делегата без лишних зависимостей.
+- QSplitter — делит пространство между виджетами с возможностью перетаскивания.
+  setStretchFactor(idx, factor) задаёт начальное соотношение.
+- QTextEdit(readOnly=True) — область с выделяемым текстом. textCursor() +
+  select(WordUnderCursor) — определяет слово под курсором при клике.
 """
 import csv
 import html as html_module
 
 from PyQt6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QFrame,
+    QDialog, QVBoxLayout, QHBoxLayout, QFrame, QSplitter, QWidget,
     QListWidget, QListWidgetItem, QAbstractItemView, QLineEdit,
     QPushButton, QLabel, QFileDialog, QMessageBox, QMenu,
-    QStyledItemDelegate, QStyle, QApplication,
+    QStyledItemDelegate, QStyle, QApplication, QTextEdit,
 )
-from PyQt6.QtCore import Qt, QRectF, QRect, QEvent, pyqtSignal
-from PyQt6.QtGui import QTextDocument, QPen, QColor, QMouseEvent
+from PyQt6.QtCore import Qt, QRectF, QRect, QEvent, pyqtSignal, QPoint
+from PyQt6.QtGui import QTextDocument, QPen, QColor, QMouseEvent, QTextCursor
 
 from src.core.history import HistoryEntry
 
@@ -153,6 +157,25 @@ class _HighlightDelegate(QStyledItemDelegate):
 
 
 # ---------------------------------------------------------------------------
+# QTextEdit с определением слова под курсором
+# ---------------------------------------------------------------------------
+
+class _WordClickTextEdit(QTextEdit):
+    """QTextEdit(readOnly), эмитирует word_clicked при клике на слово."""
+
+    word_clicked = pyqtSignal(str, QPoint)  # (word, global_pos)
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        super().mousePressEvent(event)
+        if event.button() == Qt.MouseButton.LeftButton:
+            cursor = self.textCursor()
+            cursor.select(QTextCursor.SelectionType.WordUnderCursor)
+            word = cursor.selectedText().strip()
+            if word:
+                self.word_clicked.emit(word, event.globalPosition().toPoint())
+
+
+# ---------------------------------------------------------------------------
 # Диалог сравнения двух записей
 # ---------------------------------------------------------------------------
 
@@ -247,20 +270,17 @@ class CompareDialog(QDialog):
 
 
 # ---------------------------------------------------------------------------
-# Главное окно истории
+# Виджет истории (переиспользуется в HistoryWindow и MainWindow)
 # ---------------------------------------------------------------------------
 
-class HistoryWindow(QDialog):
-    """Окно истории: поиск с подсветкой, удаление выбранных, сравнение, экспорт, избранное."""
+class _HistoryWidget(QWidget):
+    """Контент окна истории: список + панель деталей + поиск + кнопки."""
 
-    entry_selected = pyqtSignal(str, str)   # original, translated
+    entry_selected = pyqtSignal(str, str)    # (original, translated)
+    word_clicked   = pyqtSignal(str, QPoint) # (word, global_pos) — клик на слово перевода
 
     def __init__(self, history, theme: str = "dark", parent=None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("История переводов")
-        self.setMinimumSize(580, 420)
-        self.setWindowFlag(Qt.WindowType.WindowContextHelpButtonHint, False)
-
         self._history = history
         self._theme   = theme
         self._delegate = _HighlightDelegate(self)
@@ -296,7 +316,10 @@ class HistoryWindow(QDialog):
         search_row.addWidget(self._fav_filter_btn)
         layout.addLayout(search_row)
 
-        # Список — множественный выбор
+        # Горизонтальный сплиттер: список | панель деталей
+        h_splitter = QSplitter(Qt.Orientation.Horizontal)
+
+        # Левая часть — список
         self._list = QListWidget()
         self._list.setAlternatingRowColors(True)
         self._list.setWordWrap(False)
@@ -306,7 +329,40 @@ class HistoryWindow(QDialog):
         self._list.itemSelectionChanged.connect(self._on_selection_changed)
         self._list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self._list.customContextMenuRequested.connect(self._on_context_menu)
-        layout.addWidget(self._list, stretch=1)
+        h_splitter.addWidget(self._list)
+
+        # Правая часть — панель деталей
+        detail = QWidget()
+        detail_layout = QVBoxLayout(detail)
+        detail_layout.setSpacing(4)
+        detail_layout.setContentsMargins(6, 0, 0, 0)
+
+        orig_label = QLabel("Оригинал:")
+        orig_label.setObjectName("detail_label")
+        detail_layout.addWidget(orig_label)
+
+        self._orig_detail = QTextEdit()
+        self._orig_detail.setReadOnly(True)
+        self._orig_detail.setObjectName("orig_detail")
+        self._orig_detail.setPlaceholderText("Выберите запись из списка...")
+        detail_layout.addWidget(self._orig_detail, stretch=1)
+
+        trans_label = QLabel("Перевод (клик на слово — перевод слова):")
+        trans_label.setObjectName("detail_label")
+        detail_layout.addWidget(trans_label)
+
+        self._trans_detail = _WordClickTextEdit()
+        self._trans_detail.setReadOnly(True)
+        self._trans_detail.setObjectName("trans_detail")
+        self._trans_detail.setPlaceholderText("Перевод появится здесь...")
+        self._trans_detail.word_clicked.connect(self.word_clicked)
+        detail_layout.addWidget(self._trans_detail, stretch=1)
+
+        h_splitter.addWidget(detail)
+        h_splitter.setStretchFactor(0, 2)
+        h_splitter.setStretchFactor(1, 3)
+
+        layout.addWidget(h_splitter, stretch=1)
 
         # Нижняя строка кнопок
         bottom = QHBoxLayout()
@@ -342,10 +398,6 @@ class HistoryWindow(QDialog):
         self._clear_btn = QPushButton("Очистить всё")
         self._clear_btn.clicked.connect(self._on_clear)
         bottom.addWidget(self._clear_btn)
-
-        close_btn = QPushButton("Закрыть")
-        close_btn.clicked.connect(self.close)
-        bottom.addWidget(close_btn)
 
         layout.addLayout(bottom)
 
@@ -391,6 +443,15 @@ class HistoryWindow(QDialog):
         self._delete_btn.setEnabled(n > 0)
         self._compare_btn.setEnabled(n == 2)
         self._fav_btn.setEnabled(n == 1)
+        # Обновляем панель деталей
+        if n == 1:
+            entry = self._list.selectedItems()[0].data(Qt.ItemDataRole.UserRole)
+            if isinstance(entry, HistoryEntry):
+                self._orig_detail.setPlainText(entry.original)
+                self._trans_detail.setPlainText(entry.translated)
+        else:
+            self._orig_detail.clear()
+            self._trans_detail.clear()
 
     def _on_double_click(self, item: QListWidgetItem) -> None:
         entry = item.data(Qt.ItemDataRole.UserRole)
@@ -514,7 +575,7 @@ class HistoryWindow(QDialog):
             dim_fg=c["subtext"],
         )
         self.setStyleSheet(f"""
-            QDialog {{
+            QWidget {{
                 background: {bg};
             }}
             QLineEdit {{
@@ -538,6 +599,18 @@ class HistoryWindow(QDialog):
             }}
             QListWidget::item:selected {{
                 background: {c['accent']}; color: {bg};
+            }}
+            QTextEdit {{
+                background: {c['surface']}; color: {c['text']};
+                border: 1px solid {c['hover']}; border-radius: 4px;
+                padding: 4px;
+            }}
+            QTextEdit#trans_detail {{
+                color: {c['accent']};
+            }}
+            QLabel#detail_label {{
+                color: {c['subtext']}; background: transparent;
+                font-size: 11px;
             }}
             QLabel {{
                 color: {c['subtext']}; background: transparent;
@@ -563,4 +636,62 @@ class HistoryWindow(QDialog):
             QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
                 height: 0;
             }}
+            QSplitter::handle {{
+                background: {c['hover']};
+            }}
         """)
+
+
+# ---------------------------------------------------------------------------
+# Диалог-обёртка (для открытия из трея одиночным кликом)
+# ---------------------------------------------------------------------------
+
+class HistoryWindow(QDialog):
+    """Тонкая обёртка QDialog вокруг _HistoryWidget.
+
+    Остаётся QDialog (не QWidget) — main.py использует сигнал finished
+    для сохранения геометрии окна.
+    """
+
+    entry_selected = pyqtSignal(str, str)   # forwarded from _HistoryWidget
+
+    def __init__(self, history, theme: str = "dark", parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("История переводов")
+        self.setMinimumSize(580, 420)
+        self.setWindowFlag(Qt.WindowType.WindowContextHelpButtonHint, False)
+
+        self._widget = _HistoryWidget(history, theme, parent=self)
+        self._widget.entry_selected.connect(self.entry_selected)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self._widget)
+
+        close_btn = QPushButton("Закрыть")
+        close_btn.clicked.connect(self.close)
+        btn_row = QHBoxLayout()
+        btn_row.setContentsMargins(12, 4, 12, 8)
+        btn_row.addStretch()
+        btn_row.addWidget(close_btn)
+        layout.addLayout(btn_row)
+
+    def populate(self) -> None:
+        self._widget.populate()
+
+    def focus_search(self) -> None:
+        """Фокусирует и выделяет поле поиска."""
+        self._widget._search.setFocus()
+        self._widget._search.selectAll()
+
+    # Алиасы для обратной совместимости с тестами (статические методы были в HistoryWindow)
+    _export_csv = staticmethod(_HistoryWidget._export_csv)
+    _export_txt = staticmethod(_HistoryWidget._export_txt)
+
+    def __getattr__(self, name: str):
+        """Делегирует доступ к атрибутам _widget — обратная совместимость."""
+        try:
+            widget = object.__getattribute__(self, "_widget")
+        except AttributeError:
+            raise AttributeError(f"'{type(self).__name__}' object has no attribute '{name}'")
+        return getattr(widget, name)

@@ -144,6 +144,11 @@ class AppSettings:
     history_win_y: int = -1
     history_win_w: int = 0
     history_win_h: int = 0
+    # Геометрия главного окна
+    main_win_x: int = -1
+    main_win_y: int = -1
+    main_win_w: int = 900
+    main_win_h: int = 600
     # Таймаут автозакрытия popup (секунды; 0 = отключён)
     popup_close_timeout: int = 0
     # Авто-перевод при выделении текста с зажатым Space
