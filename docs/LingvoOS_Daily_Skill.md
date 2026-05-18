@@ -891,3 +891,57 @@
 - Вложенный класс (`_PreviewWidget` внутри `SettingsDialog`) — нормальный Python. Доступен как `SettingsDialog._PreviewWidget`. Удобно, когда вложенный класс имеет смысл только в контексте родительского.
 
 > Подробный разбор: `docs/learning_notes/day_19_theme_watcher_preview_voices.md`
+
+---
+
+## DAY 20 — MainWindow + _HistoryWidget + WordLookupPopup + Dictionary ✅
+
+**Дата:** 2026-05-15
+
+**Что сделано:**
+- [x] `src/core/dictionary.py` — `DictionaryEntry` (frozen dataclass), `Dictionary` (список с дедупликацией по `(word.lower(), target_lang)`, max_size=500, JSON), `make_entry()` фабрика
+- [x] `src/core/app_settings.py` — добавлены поля `main_win_x/y/w/h` для восстановления геометрии
+- [x] `src/ui/history_window.py` — рефакторинг: контент перенесён в `_HistoryWidget(QWidget)` с `entry_selected`, `word_clicked` сигналами и `_WordClickTextEdit`; `HistoryWindow(QDialog)` стала тонкой обёрткой с `__getattr__` для обратной совместимости
+- [x] `src/ui/main_window.py` — `MainWindow(QMainWindow)` с 3 вкладками (История, Статистика, Словарь); `_StatsWidget` + `_BarChartWidget` (custom `paintEvent`); `_DictWidget` (список + фильтр + удаление); `WordLookupPopup` (async перевод слова + TTS + save-to-dict); event filter на `QApplication` для закрытия popup по клику вне
+- [x] `main.py` — `Dictionary.load()`, `open_main_window()`, пункт меню «Главное окно…»
+- [x] +14 тестов `tests/test_dictionary.py`, +9 `tests/test_history_widget.py`, +11 `tests/test_main_window.py`
+- [x] **Итог:** `pytest -q` → **282/282 passed**
+
+**Что дальше (DAY 21):**
+- [ ] FlashcardDialog — режим карточек для словаря
+- [ ] DictionaryProgress — прогресс уровней 0–5, JSON persistence
+
+**Что я узнал по Python (DAY 20):**
+- `QMainWindow` поддерживает menuBar/statusBar/toolBar; `setCentralWidget()` — главная рабочая область
+- `QTabWidget.addTab(widget, label)` + `currentChanged(int)` сигнал для lazy-обновления вкладки статистики
+- `QTextEdit(readOnly=True)` — выделяемый текст; `QTextCursor.SelectionType.WordUnderCursor` — слово под курсором в `mousePressEvent`
+- `pyqtSignal(str, 'QPoint')` — Qt-типы в сигналах нужно передавать строкой в PyQt6
+- `QPainter(self)` в `paintEvent` + `fillRect`/`drawText` + `painter.end()` — кастомная отрисовка
+- `QApplication.instance().installEventFilter(self)` + `removeEventFilter` в `closeEvent` — глобальный перехват событий
+- `__getattr__` вызывается только при провале обычного поиска атрибута; использует `object.__getattribute__` чтобы избежать рекурсии
+
+> Подробный разбор: `docs/learning_notes/day_20_main_window_dictionary.md`
+
+---
+
+## DAY 21 — FlashcardDialog + DictionaryProgress ✅
+
+**Дата:** 2026-05-18
+
+**Что сделано:**
+- [x] `src/core/dict_progress.py` — `DictionaryProgress`: хранит `dict[(word.lower(), target_lang) → int]` (0–5), `correct()`/`wrong()` с зажимами, `save()` в `%APPDATA%/LingvoOS/dict_progress.json`, `load()` с защитой от FileNotFoundError/JSONDecodeError/любых исключений
+- [x] `src/ui/flashcard_dialog.py` — `FlashcardDialog(QDialog)`: очередь до 20 слов отсортированных по уровню (level-0 первыми), 3-состояния (вопрос → ответ → итоги) через `setVisible()`; `_show_question()` вызывается из `__init__`; после каждого ответа — `progress.correct()`/`progress.wrong()` + `progress.save()`; неблокирующий `show()`, ссылка хранится в `self._flashcard_dlg` на `_DictWidget` против GC
+- [x] `src/ui/main_window.py` — `_DictWidget.__init__` получил `progress=None, theme="dark"` (backward-compatible); добавлена кнопка «Учить» после «Удалить выбранное»; `populate()` включает/отключает кнопку; `MainWindow.__init__` получил `progress=None` после `app_settings`
+- [x] `main.py` — `DictionaryProgress.load()` внутри `main()`, передаётся как `progress=progress` в `MainWindow`
+- [x] `tests/test_dict_progress.py` — 12 тестов (autouse fixture патчит `_progress_path`)
+- [x] `tests/test_flashcard_dialog.py` — 6 тестов (ordering, save-after-answer, summary, кнопка enabled/disabled)
+- [x] **Итог:** `pytest -q` → **300/300 passed**
+
+**Что я узнал по Python (DAY 21):**
+- `setVisible(True/False)` vs `QStackedWidget`: для небольшого числа виджетов прямое управление видимостью читабельнее стека
+- Неблокирующий `QDialog.show()` vs блокирующий `exec()`: `show()` не останавливает event loop; диалог живёт параллельно с родительским окном; обязательно хранить ссылку (`self._flashcard_dlg`), иначе GC уничтожит объект
+- Хранение прогресса отдельно от данных (`DictionaryProgress` vs `DictionaryEntry`) — принцип единственной ответственности: frozen dataclass не меняется, прогресс живёт отдельно
+- `_progress_path` как модульная функция (не метод) — позволяет monkeypatch в тестах без патча всего класса
+- `autouse=True` fixture — применяется ко всем тестам в файле без явного упоминания в сигнатуре теста
+
+> Подробный разбор: `docs/learning_notes/day_21_flashcard_progress.md`
