@@ -945,3 +945,26 @@
 - `autouse=True` fixture — применяется ко всем тестам в файле без явного упоминания в сигнатуре теста
 
 > Подробный разбор: `docs/learning_notes/day_21_flashcard_progress.md`
+
+---
+
+## DAY 22 — PyInstaller: отладка exe, иконка трея, sys._MEIPASS ✅
+
+**Дата:** 2026-05-18
+
+**Что сделано:**
+
+- [x] `LingvoOS.spec` — добавлен `('resources/icon.ico', 'resources')` в `datas`; восстановлен `console=False`
+- [x] `main.py` — `_create_tray_icon()` ищет `icon.ico` через `sys._MEIPASS` первым; затем `settings.resources_dir` (dev); затем рисует программно (fallback)
+- [x] Пересобран exe — иконка появилась в системном трее Windows 11
+- [x] Закоммичены `main.py`, `LingvoOS.spec`, `CLAUDE.md`
+
+**Что я узнал по Python (DAY 22):**
+
+- `sys._MEIPASS` — атрибут, который PyInstaller добавляет только в frozen-режиме; указывает на `_internal/`, где лежат все bundled-файлы (из `datas` в `.spec`); в dev-режиме атрибута нет, `getattr(sys, "_MEIPASS", "")` безопасно вернёт `""`
+- PyInstaller 6+: `datas` попадают в `_internal/` (не рядом с exe); формат `('src', 'dest_in_meipass')` — `('resources/icon.ico', 'resources')` → `_internal/resources/icon.ico`
+- `QIcon.isNull()` — QIcon создаётся без ошибки даже с несуществующим файлом; `isNull()` проверяет реальную загрузку
+- Диагностика заморо́женного exe: `console=True` в spec показывает `print()`/логи в консольном окне; закрытие этого окна убивает приложение
+- `shutil.rmtree('dist/LingvoOS', ignore_errors=True)` — удалить заблокированную папку dist перед пересборкой; `ignore_errors` не бросает исключение если файл заблокирован
+
+> Подробный разбор: `docs/learning_notes/day_22_pyinstaller_exe_debug.md`
