@@ -12,7 +12,8 @@ a = Analysis(
     pathex=[],
     binaries=[],
     datas=[
-        ('.env', '.'),   # API-ключи и настройки рядом с exe
+        ('.env', '.'),                          # API-ключи и настройки рядом с exe
+        ('resources/icon.ico', 'resources'),    # иконка трея
     ],
     hiddenimports=[
         # pynput Windows-бэкенд (PyInstaller не находит его автоматически)

@@ -1,83 +1,83 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Этот файл содержит инструкции для Claude Code (claude.ai/code) при работе с данным репозиторием.
 
-## Commands
+## Команды
 
 ```bash
-# Run all tests
+# Запустить все тесты
 python -m pytest
 
-# Run a single test file
+# Запустить один файл тестов
 python -m pytest tests/test_dict_progress.py -v
 
-# Run a single test
+# Запустить один тест
 python -m pytest tests/test_dict_progress.py::test_correct_clamps_at_5 -v
 
-# Run the app (dev mode)
+# Запустить приложение (режим разработки)
 python main.py
 
-# Build the exe
+# Собрать exe
 pyinstaller LingvoOS.spec -y
 ```
 
-The venv must be activated first: `venv\Scripts\activate`.  
-No linter is wired into CI — `ruff` and `black` are in `pyproject.toml` but not enforced.
+Перед запуском необходимо активировать venv: `venv\Scripts\activate`.  
+Линтер не подключён к CI — `ruff` и `black` есть в `pyproject.toml`, но не применяются принудительно.
 
-## Architecture
+## Архитектура
 
-### Entry point and signal bridges (`main.py`)
+### Точка входа и сигнальные мосты (`main.py`)
 
-`main.py` is a single large function `main()` that owns all application state. Cross-thread communication uses thin `QObject` signal bridges (`CaptureBridge`, `PipelineBridge`, `AudioReadyBridge`, `IpaBridge`, `TtsBridge`) — each emits a signal from the `ThreadPoolExecutor` worker thread and a slot in the main Qt thread receives it.
+`main.py` — это одна большая функция `main()`, которая владеет всем состоянием приложения. Межпоточное взаимодействие реализовано через тонкие сигнальные мосты на основе `QObject` (`CaptureBridge`, `PipelineBridge`, `AudioReadyBridge`, `IpaBridge`, `TtsBridge`) — каждый испускает сигнал из рабочего потока `ThreadPoolExecutor`, а слот в главном потоке Qt принимает его.
 
-Translation pipeline (triggered by hotkey):
+Конвейер перевода (запускается по горячей клавише):
 ```
-CaptureService (pynput thread)
-  → capture_bridge.text_captured (signal)
-    → on_captured() (main thread)
+CaptureService (поток pynput)
+  → capture_bridge.text_captured (сигнал)
+    → on_captured() (главный поток)
       → executor.submit(pipeline_task)
-        Phase 1: translate → pipeline_bridge.result_ready → popup shown immediately
-        Phase 2: IPA (eSpeak) → ipa_bridge.ipa_ready → popup updated
-        Phase 3: TTS src + tgt → audio_bridge.src/tgt_ready → buttons appear
+        Фаза 1: перевод → pipeline_bridge.result_ready → всплывающее окно показывается сразу
+        Фаза 2: IPA (eSpeak) → ipa_bridge.ipa_ready → всплывающее окно обновляется
+        Фаза 3: TTS src + tgt → audio_bridge.src/tgt_ready → появляются кнопки
 ```
 
-### Two config layers
+### Два уровня конфигурации
 
-- **`src/config.py`** (`Settings` via pydantic-settings): reads `.env` once at import time. Holds the DeepL API key, log level, and computed paths. Works in both dev (`__file__`-relative) and PyInstaller frozen mode (`sys.executable`-relative). `settings` is a module-level singleton.
-- **`src/core/app_settings.py`** (`AppSettings` dataclass): runtime user preferences (theme, target language, TTS voice, window geometry). Persisted to `%APPDATA%/LingvoOS/settings.json`. Mutable — changes via tray menu are written immediately.
+- **`src/config.py`** (`Settings` через pydantic-settings): читает `.env` один раз при импорте. Хранит ключ DeepL API, уровень логирования и вычисленные пути. Работает как в режиме разработки (относительно `__file__`), так и в замороженном режиме PyInstaller (относительно `sys.executable`). `settings` — синглтон на уровне модуля.
+- **`src/core/app_settings.py`** (`AppSettings` dataclass): пользовательские настройки во время выполнения (тема, целевой язык, голос TTS, геометрия окна). Сохраняются в `%APPDATA%/LingvoOS/settings.json`. Изменяемые — изменения через меню трея записываются немедленно.
 
-### UI layer (`src/ui/`)
+### UI слой (`src/ui/`)
 
-- **`popup.py`**: `TranslationPopup` — frameless floating window. Contains `_THEMES` dict (Catppuccin Mocha/Latte) and `_resolve_theme_name()` which maps `"auto"` → current Windows mode. **Both are imported by other UI modules** (`main_window.py`, `flashcard_dialog.py`) — they are the shared theme source.
-  - `_THEMES["bg"]` is a `QColor` object; all other values are hex strings. Use `c["bg"].name()` when building CSS.
-- **`main_window.py`**: `MainWindow(QMainWindow)` with three tabs. Contains private `_DictWidget`, `_StatsWidget`, `_BarChartWidget`. Also contains `WordLookupPopup` (word-click lookup from history, not to be confused with `TranslationPopup`).
-- **`history_window.py`**: `HistoryWindow(QDialog)` is a thin wrapper around `_HistoryWidget(QWidget)`. `__getattr__` on `HistoryWindow` delegates to `_HistoryWidget` for backward-compat with tests.
-- **`flashcard_dialog.py`**: `FlashcardDialog(QDialog)` — non-modal (`show()`, not `exec()`). The reference must be stored on `_DictWidget._flashcard_dlg` to prevent GC.
+- **`popup.py`**: `TranslationPopup` — безрамочное плавающее окно. Содержит словарь `_THEMES` (Catppuccin Mocha/Latte) и `_resolve_theme_name()`, которая преобразует `"auto"` → текущий режим Windows. **Оба импортируются другими UI-модулями** (`main_window.py`, `flashcard_dialog.py`) — они являются общим источником темы.
+  - `_THEMES["bg"]` — объект `QColor`; все остальные значения — hex-строки. При построении CSS использовать `c["bg"].name()`.
+- **`main_window.py`**: `MainWindow(QMainWindow)` с тремя вкладками. Содержит приватные `_DictWidget`, `_StatsWidget`, `_BarChartWidget`. Также содержит `WordLookupPopup` (поиск слова по клику из истории, не путать с `TranslationPopup`).
+- **`history_window.py`**: `HistoryWindow(QDialog)` — тонкая обёртка над `_HistoryWidget(QWidget)`. `__getattr__` на `HistoryWindow` делегирует к `_HistoryWidget` для обратной совместимости с тестами.
+- **`flashcard_dialog.py`**: `FlashcardDialog(QDialog)` — немодальный (`show()`, не `exec()`). Ссылка должна храниться в `_DictWidget._flashcard_dlg`, чтобы предотвратить сборку мусора.
 
-### Core data models (`src/core/`)
+### Основные модели данных (`src/core/`)
 
-All persistent models follow the same pattern: `load()` classmethod (returns empty instance on any error), `save()` method (writes to `%APPDATA%/LingvoOS/`).
+Все персистентные модели следуют одному шаблону: classmethod `load()` (возвращает пустой экземпляр при любой ошибке), метод `save()` (записывает в `%APPDATA%/LingvoOS/`).
 
-| Module | Class | Storage |
-|--------|-------|---------|
+| Модуль | Класс | Хранилище |
+| ------ | ----- | --------- |
 | `history.py` | `TranslationHistory` | `history.json` |
 | `stats.py` | `TranslationStats` | `stats.json` |
 | `dictionary.py` | `Dictionary` + `DictionaryEntry` (frozen dataclass) | `dictionary.json` |
 | `dict_progress.py` | `DictionaryProgress` | `dict_progress.json` |
 
-`DictionaryProgress` stores `dict[(word.lower(), target_lang) → int]` (levels 0–5). Its `_progress_path()` is a module-level function (not a method) so tests can `monkeypatch` it directly.
+`DictionaryProgress` хранит `dict[(word.lower(), target_lang) → int]` (уровни 0–5). Функция `_progress_path()` — на уровне модуля (не метод), чтобы тесты могли делать `monkeypatch` напрямую.
 
-### Hotkey capture (`src/core/capture.py`)
+### Захват горячих клавиш (`src/core/capture.py`)
 
-`GlobalHotKeys` from pynput breaks on non-Latin keyboard layouts because it matches by character, not by physical key. The fix is a raw `pynput.keyboard.Listener` that checks `key.vk` (Virtual Key Code). `_parse_hotkey()` converts `"ctrl+shift+q"` → `{"ctrl": True, "vk": 81, ...}`.
+`GlobalHotKeys` из pynput ломается на нелатинских раскладках, потому что сопоставляет символы, а не физические клавиши. Исправление: сырой `pynput.keyboard.Listener`, проверяющий `key.vk` (Virtual Key Code). `_parse_hotkey()` преобразует `"ctrl+shift+q"` → `{"ctrl": True, "vk": 81, ...}`.
 
-### Testing patterns
+### Паттерны тестирования
 
-- Qt tests need a `QApplication` fixture: `QApplication.instance() or QApplication([])`. Scope it `session` when possible.
-- File-writing tests (`DictionaryProgress`, `Dictionary`, etc.) use `monkeypatch` + `tmp_path` to redirect the storage path.
-- `_make_window()` helper in `test_main_window.py` constructs `MainWindow` with empty data objects — follow this pattern for new window tests.
-- `autouse=True` fixtures patch paths for the whole file (see `test_dict_progress.py`).
+- Qt-тесты требуют фикстуры `QApplication`: `QApplication.instance() or QApplication([])`. По возможности использовать scope `session`.
+- Тесты с записью файлов (`DictionaryProgress`, `Dictionary` и др.) используют `monkeypatch` + `tmp_path` для перенаправления пути хранилища.
+- Хелпер `_make_window()` в `test_main_window.py` создаёт `MainWindow` с пустыми объектами данных — следовать этому паттерну для новых тестов окон.
+- Фикстуры с `autouse=True` патчат пути для всего файла (см. `test_dict_progress.py`).
 
-### Build
+### Сборка
 
-`LingvoOS.spec` produces a **folder** distribution (`dist/LingvoOS/LingvoOS.exe` + `_internal/`). The `.env` ends up inside `_internal/`. If the exe is running when rebuilding, PyInstaller cannot overwrite it — kill the process first.
+`LingvoOS.spec` создаёт дистрибутив в виде **папки** (`dist/LingvoOS/LingvoOS.exe` + `_internal/`). Файл `.env` оказывается внутри `_internal/`. Если exe запущен во время пересборки, PyInstaller не сможет его перезаписать — сначала завершите процесс.

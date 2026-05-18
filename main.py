@@ -85,6 +85,18 @@ class IpaBridge(QObject):
 # ---------------------------------------------------------------------------
 
 def _create_tray_icon() -> QIcon:
+    import sys as _sys
+    candidates = [
+        # PyInstaller 6+: datas → _internal/ (sys._MEIPASS)
+        Path(getattr(_sys, "_MEIPASS", "")) / "resources" / "icon.ico",
+        settings.resources_dir / "icon.ico",  # dev mode
+    ]
+    for ico_path in candidates:
+        if ico_path.exists():
+            icon = QIcon(str(ico_path))
+            if not icon.isNull():
+                return icon
+    # fallback: рисуем программно
     pixmap = QPixmap(32, 32)
     pixmap.fill(QColor(0, 0, 0, 0))
     painter = QPainter(pixmap)
