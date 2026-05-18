@@ -183,9 +183,19 @@ class _StatsWidget(QWidget):
 class _DictWidget(QWidget):
     """Вкладка «Словарь»: список сохранённых слов + поиск + удаление."""
 
-    def __init__(self, dictionary: Dictionary, parent=None) -> None:
+    def __init__(
+        self,
+        dictionary: Dictionary,
+        progress=None,
+        theme: str = "dark",
+        parent=None,
+    ) -> None:
         super().__init__(parent)
         self._dictionary = dictionary
+        self._theme      = theme
+        self._flashcard_dlg = None
+        from src.core.dict_progress import DictionaryProgress as _DP
+        self._progress = progress if progress is not None else _DP()
         self._build_ui()
         self.populate()
 
@@ -211,6 +221,10 @@ class _DictWidget(QWidget):
         self._delete_btn.setEnabled(False)
         self._delete_btn.clicked.connect(self._on_delete)
         bottom.addWidget(self._delete_btn)
+        self._study_btn = QPushButton("Учить")
+        self._study_btn.setEnabled(False)
+        self._study_btn.clicked.connect(self._on_study)
+        bottom.addWidget(self._study_btn)
         layout.addLayout(bottom)
 
         self._list.itemSelectionChanged.connect(
@@ -228,12 +242,20 @@ class _DictWidget(QWidget):
             item.setData(Qt.ItemDataRole.UserRole, entry)
             self._list.addItem(item)
         self._filter(self._search.text())
+        self._study_btn.setEnabled(bool(self._dictionary.entries))
 
     def _filter(self, text: str) -> None:
         q = text.lower().strip()
         for i in range(self._list.count()):
             item = self._list.item(i)
             item.setHidden(bool(q) and q not in item.text().lower())
+
+    def _on_study(self) -> None:
+        from src.ui.flashcard_dialog import FlashcardDialog
+        self._flashcard_dlg = FlashcardDialog(
+            self._dictionary, self._progress, theme=self._theme, parent=self
+        )
+        self._flashcard_dlg.show()
 
     def _on_delete(self) -> None:
         for item in self._list.selectedItems():
@@ -424,6 +446,7 @@ class MainWindow(QMainWindow):
         stats: TranslationStats,
         dictionary: Dictionary,
         app_settings,
+        progress=None,
         translator=None,
         phonetics=None,
         tts=None,
@@ -431,14 +454,16 @@ class MainWindow(QMainWindow):
         parent=None,
     ) -> None:
         super().__init__(parent)
-        self._history     = history
-        self._stats       = stats
-        self._dictionary  = dictionary
+        self._history      = history
+        self._stats        = stats
+        self._dictionary   = dictionary
         self._app_settings = app_settings
-        self._translator  = translator
-        self._phonetics   = phonetics
-        self._tts         = tts
-        self._executor    = executor
+        self._translator   = translator
+        self._phonetics    = phonetics
+        self._tts          = tts
+        self._executor     = executor
+        from src.core.dict_progress import DictionaryProgress as _DP
+        self._progress = progress if progress is not None else _DP()
 
         self._word_popup: Optional[WordLookupPopup] = None
         self._word_gen   = 0
@@ -475,7 +500,12 @@ class MainWindow(QMainWindow):
         tabs.addTab(self._stats_widget, "Статистика")
 
         # Вкладка Словарь
-        self._dict_widget = _DictWidget(self._dictionary, parent=self)
+        self._dict_widget = _DictWidget(
+            self._dictionary,
+            progress=self._progress,
+            theme=self._app_settings.theme,
+            parent=self,
+        )
         tabs.addTab(self._dict_widget, "Словарь")
 
         self._tabs = tabs
