@@ -31,6 +31,7 @@ from src.core.tts import TTS, init_pygame_mixer
 from src.core.history import TranslationHistory
 from src.core.stats import TranslationStats
 from src.core.dictionary import Dictionary
+from src.core.dict_progress import DictionaryProgress
 from src.core.theme_watcher import ThemeWatcher
 from src.core.app_settings import (
     AppSettings, LANGUAGES, TTS_VOICES, LANG_VOICES, THEMES, SRC_VOICES, LOADING_WORDS,
@@ -143,6 +144,7 @@ def main() -> int:
     history      = TranslationHistory.load(max_size=100)
     stats        = TranslationStats.load()
     dictionary   = Dictionary.load()
+    progress     = DictionaryProgress.load()
 
     executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="pipeline")
 
@@ -180,6 +182,7 @@ def main() -> int:
             stats=stats,
             dictionary=dictionary,
             app_settings=app_settings,
+            progress=progress,
             translator=translator,
             phonetics=phonetics,
             tts=tts,
