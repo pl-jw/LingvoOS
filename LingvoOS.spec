@@ -2,18 +2,17 @@
 #
 # LingvoOS.spec — конфигурация сборки PyInstaller.
 #
-# Собрать: pyinstaller LingvoOS.spec
-# Результат: dist\LingvoOS\LingvoOS.exe
+# Собрать: pyinstaller LingvoOS.spec -y
+# Результат: dist\LingvoOS.exe  (один файл)
 #
-# После сборки скопируй .env в dist\LingvoOS\
+# После сборки положи .env рядом с LingvoOS.exe
 
 a = Analysis(
     ['main.py'],
     pathex=[],
     binaries=[],
     datas=[
-        ('.env', '.'),                          # API-ключи и настройки рядом с exe
-        ('resources/icon.ico', 'resources'),    # иконка трея
+        ('resources/icon.ico', 'resources'),    # иконка трея (→ sys._MEIPASS/resources/)
     ],
     hiddenimports=[
         # pynput Windows-бэкенд (PyInstaller не находит его автоматически)
@@ -36,7 +35,6 @@ a = Analysis(
     hooksconfig={},
     runtime_hooks=[],
     excludes=[
-        # Не нужны в сборке
         'tkinter', 'matplotlib', 'numpy', 'scipy',
         'IPython', 'jupyter',
     ],
@@ -48,13 +46,15 @@ pyz = PYZ(a.pure)
 exe = EXE(
     pyz,
     a.scripts,
-    [],
-    exclude_binaries=True,
+    a.binaries,
+    a.zipfiles,
+    a.datas,
     name='LingvoOS',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
     upx=True,
+    upx_exclude=[],
     console=False,      # без консольного окна (GUI-приложение)
     disable_windowed_traceback=False,
     argv_emulation=False,
@@ -62,15 +62,5 @@ exe = EXE(
     codesign_identity=None,
     entitlements_file=None,
     icon='resources/icon.ico',
-)
-
-coll = COLLECT(
-    exe,
-    a.binaries,
-    a.zipfiles,
-    a.datas,
-    strip=False,
-    upx=True,
-    upx_exclude=[],
-    name='LingvoOS',
+    onefile=True,
 )

@@ -585,7 +585,7 @@ def main() -> int:
     sel_capture.enabled = app_settings.selection_translate
     sel_capture.start()
 
-    # --- Событийный мониторинг системной темы через WM_SETTINGCHANGE ---
+    # --- Мониторинг системной темы (опрос реестра каждые 3 с) ---
     theme_watcher = ThemeWatcher()
     theme_watcher.theme_changed.connect(
         lambda: popup.apply_appearance_settings(app_settings)

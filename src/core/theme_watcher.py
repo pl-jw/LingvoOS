@@ -1,71 +1,54 @@
 """
-Windows WM_SETTINGCHANGE listener — реагирует на смену системной темы и accent color.
+Отслеживает смену системной темы Windows (dark/light).
 
 ОБУЧЕНИЕ:
-- nativeEvent(event_type, message) — перехват нативных сообщений ОС в Qt-окне.
-  На Windows event_type == b"windows_generic_MSG"; message — sip.voidptr на MSG.
-- WM_SETTINGCHANGE (0x001A) — широковещательное сообщение при изменении настроек.
-  lParam → строка-ключ; "ImmersiveColorSet" означает смену темы/акцента.
-- ctypes.cast(ptr, POINTER(T)).contents — разыменование указателя в Python-объект.
-- Qt.WindowType.Tool + winId() — создаём HWND без отображения в taskbar.
-- QTimer.singleShot(0, ...) откладывает winId() до первого тика event loop.
-  В тестах event loop не запускается → вызов не происходит → нет crash.
-  В production после app.exec() сразу срабатывает → HWND создаётся.
+- Старый подход (nativeEvent + ctypes.cast на указатель MSG) вызывал segfault
+  (0xC000041D) на некоторых версиях PyQt6/Windows из-за невалидного указателя.
+- Новый подход: опрос реестра Windows каждые 3 секунды через QTimer.
+  AppsUseLightTheme == 0 → dark, == 1 → light.
+- winreg — стандартная библиотека Python, работает без C-расширений, безопасно.
+- 3 секунды — допустимая задержка для смены темы (пользователь не замечает).
 """
-import ctypes
+import winreg
 
-from PyQt6.QtCore import Qt, QTimer, pyqtSignal
-from PyQt6.QtWidgets import QWidget
+from PyQt6.QtCore import QObject, QTimer, pyqtSignal
+from loguru import logger
 
-
-WM_SETTINGCHANGE = 0x001A
-
-
-class _POINT(ctypes.Structure):
-    _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+_REG_KEY  = "AppsUseLightTheme"
 
 
-class _MSG(ctypes.Structure):
-    _fields_ = [
-        ("hwnd",    ctypes.c_void_p),
-        ("message", ctypes.c_uint),
-        ("wParam",  ctypes.c_size_t),
-        ("lParam",  ctypes.c_size_t),
-        ("time",    ctypes.c_ulong),
-        ("pt",      _POINT),
-    ]
+def _read_windows_theme() -> str:
+    """Читает текущую тему из реестра. Возвращает 'dark' или 'light'."""
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _REG_PATH) as key:
+            val, _ = winreg.QueryValueEx(key, _REG_KEY)
+            return "light" if val == 1 else "dark"
+    except Exception:
+        return "dark"
 
 
-class ThemeWatcher(QWidget):
-    """Скрытое Qt-окно, перехватывающее WM_SETTINGCHANGE.
+class ThemeWatcher(QObject):
+    """Отслеживает смену системной темы, эмитируя theme_changed при изменении.
 
-    HWND создаётся лениво на первом тике event loop через QTimer.singleShot.
-    Это позволяет безопасно инстанцировать в тестах (без event loop → нет HWND,
-    но nativeEvent() вызывается напрямую и работает корректно).
+    Использует опрос реестра каждые 3 секунды вместо WM_SETTINGCHANGE/ctypes,
+    что исключает краши при невалидных указателях в nativeEvent.
     """
 
     theme_changed = pyqtSignal()
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self.setWindowFlags(Qt.WindowType.Tool)
-        # Defer HWND creation to event loop start — safe in headless test envs.
-        QTimer.singleShot(0, self._ensure_hwnd)
+        self._last_theme = _read_windows_theme()
+        self._timer = QTimer(self)
+        self._timer.setInterval(3000)
+        self._timer.timeout.connect(self._check)
+        self._timer.start()
+        logger.debug(f"ThemeWatcher: started (current theme: {self._last_theme})")
 
-    def _ensure_hwnd(self) -> None:
-        """Force-create the native HWND so OS delivers WM_SETTINGCHANGE here."""
-        try:
-            self.winId()
-        except Exception:
-            pass
-
-    def nativeEvent(self, event_type: bytes, message) -> tuple[bool, int]:
-        if event_type == b"windows_generic_MSG":
-            msg = ctypes.cast(int(message), ctypes.POINTER(_MSG)).contents
-            if msg.message == WM_SETTINGCHANGE:
-                txt = ""
-                if msg.lParam:
-                    txt = ctypes.cast(msg.lParam, ctypes.c_wchar_p).value or ""
-                if txt == "ImmersiveColorSet":
-                    self.theme_changed.emit()
-        return super().nativeEvent(event_type, message)
+    def _check(self) -> None:
+        current = _read_windows_theme()
+        if current != self._last_theme:
+            self._last_theme = current
+            logger.debug(f"ThemeWatcher: theme changed → {current}")
+            self.theme_changed.emit()

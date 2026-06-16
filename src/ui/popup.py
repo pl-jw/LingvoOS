@@ -14,7 +14,7 @@ from typing import Callable, Optional
 
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout,
-    QLabel, QPushButton, QFrame, QApplication, QScrollArea, QScrollBar,
+    QLabel, QPushButton, QFrame, QApplication, QScrollArea,
 )
 from PyQt6.QtCore import Qt, QTimer, QPoint, pyqtSignal, QPropertyAnimation
 from PyQt6.QtGui import QColor, QFont, QPainter, QBrush, QCursor

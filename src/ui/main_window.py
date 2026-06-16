@@ -544,9 +544,13 @@ class MainWindow(QMainWindow):
         )
         popup.apply_theme(c)
         if self._tts:
-            from src.core.app_settings import LANG_VOICES, SRC_VOICES
+            from src.core.app_settings import LANG_VOICES
+            tgt_lang = self._app_settings.target_lang
             def _play_word(w: str) -> None:
-                voice = SRC_VOICES.get("EN", self._tts.voice)
+                voice = (
+                    self._app_settings.lang_voice_overrides.get(tgt_lang)
+                    or LANG_VOICES.get(tgt_lang, self._tts.voice)
+                )
                 def _task() -> None:
                     path = self._tts.synthesize(w, voice=voice)
                     if path:

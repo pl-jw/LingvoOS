@@ -13,7 +13,7 @@
   Принцип: переводчик НИКОГДА не падает — UI должен оставаться отзывчивым.
 """
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Optional
 import deepl
 from loguru import logger
