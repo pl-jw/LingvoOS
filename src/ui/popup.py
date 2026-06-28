@@ -188,16 +188,16 @@ class TranslationPopup(QWidget):
         m = self._RESIZE_BORDER
         x, y = pos.x(), pos.y()
         w, h = self.width(), self.height()
-        on_l = x <= m;    on_r = x >= w - m
-        on_t = y <= m;    on_b = y >= h - m
-        if on_t and on_l: return 'nw'
-        if on_t and on_r: return 'ne'
-        if on_b and on_l: return 'sw'
-        if on_b and on_r: return 'se'
-        if on_l: return 'w'
-        if on_r: return 'e'
-        if on_t: return 'n'
-        if on_b: return 's'
+        on_l = x <= m;    on_r = x >= w - m  # noqa: E702
+        on_t = y <= m;    on_b = y >= h - m  # noqa: E702
+        if on_t and on_l: return 'nw'  # noqa: E701
+        if on_t and on_r: return 'ne'  # noqa: E701
+        if on_b and on_l: return 'sw'  # noqa: E701
+        if on_b and on_r: return 'se'  # noqa: E701
+        if on_l: return 'w'            # noqa: E701
+        if on_r: return 'e'            # noqa: E701
+        if on_t: return 'n'            # noqa: E701
+        if on_b: return 's'            # noqa: E701
         return ''
 
     def mousePressEvent(self, event) -> None:
@@ -561,6 +561,7 @@ class TranslationPopup(QWidget):
         else:
             self.setWindowOpacity(1.0)
         self.raise_()
+        self._force_topmost()
 
     def show_translation(
         self,
@@ -592,6 +593,7 @@ class TranslationPopup(QWidget):
             self.adjustSize()
         self.show()
         self.raise_()
+        self._force_topmost()
 
     def set_src_callback(self, callback: Callable[[], None]) -> None:
         self._play_src_callback = callback
@@ -698,3 +700,24 @@ class TranslationPopup(QWidget):
         y = max(geo.top(), min(y, geo.bottom() - h))
 
         self.move(x, y)
+
+    def _force_topmost(self) -> None:
+        import sys
+        if sys.platform == "win32":
+            try:
+                import ctypes
+                hwnd = int(self.winId())
+                # HWND_TOPMOST = -1
+                # SWP_NOSIZE = 0x0001, SWP_NOMOVE = 0x0002, SWP_NOACTIVATE = 0x0010, SWP_SHOWWINDOW = 0x0040
+                ctypes.windll.user32.SetWindowPos(
+                    hwnd,
+                    -1,
+                    0, 0, 0, 0,
+                    0x0001 | 0x0002 | 0x0010 | 0x0040
+                )
+            except Exception as e:
+                logger.debug(f"Failed to force topmost: {e}")
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._force_topmost()

@@ -6,7 +6,7 @@ Smoke-тесты — проверяем, что всё импортируетс�
 - assert проверяет условие, если False — тест провален
 """
 from src.config import settings
-from src.core.translator import Translator, TranslationResult
+from src.core.translator import Translator
 from src.core.phonetics import Phonetics
 
 

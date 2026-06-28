@@ -10,9 +10,8 @@
   как модуль был импортирован (import winreg vs from winreg import ...).
 """
 import winreg
-from unittest.mock import patch, MagicMock, call
+from unittest.mock import patch, MagicMock
 
-import pytest
 
 from src.core import autostart as autostart_module
 from src.core.autostart import is_autostart_enabled, set_autostart

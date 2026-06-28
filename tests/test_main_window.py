@@ -1,7 +1,6 @@
 """Тесты MainWindow, _StatsWidget, _BarChartWidget, _DictWidget."""
 import pytest
 from PyQt6.QtWidgets import QApplication, QTabWidget
-from PyQt6.QtCore import Qt
 
 from src.ui.main_window import MainWindow, _StatsWidget, _BarChartWidget, _DictWidget
 from src.core.history import TranslationHistory

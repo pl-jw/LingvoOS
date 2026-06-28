@@ -455,3 +455,26 @@ def test_apply_appearance_settings_no_override_when_flag_off(popup: TranslationP
         use_system_accent = False
     popup.apply_appearance_settings(FakeSettings())
     assert popup._accent_override is None
+
+
+def test_force_topmost_called_on_show_and_translation(monkeypatch, popup: TranslationPopup) -> None:
+    """_force_topmost() вызывается при загрузке, показе перевода и событии показа."""
+    called_count = 0
+
+    def mock_force_topmost():
+        nonlocal called_count
+        called_count += 1
+
+    monkeypatch.setattr(popup, "_force_topmost", mock_force_topmost)
+
+    # 1. Загрузка
+    popup.start_loading("test")
+    assert called_count >= 1
+
+    # Сбросим счетчик
+    called_count = 0
+
+    # 2. Показ перевода
+    popup.show_translation("test", "тест")
+    assert called_count >= 1
+

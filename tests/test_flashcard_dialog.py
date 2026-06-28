@@ -5,6 +5,7 @@ from PyQt6.QtWidgets import QApplication
 from src.core.dictionary import Dictionary, make_entry
 from src.core.dict_progress import DictionaryProgress
 from src.ui.flashcard_dialog import FlashcardDialog
+from src.ui.main_window import _DictWidget
 
 
 @pytest.fixture(scope="session")
@@ -60,9 +61,6 @@ def test_summary_shows_correct_count(qapp):
         dlg._show_answer()
         dlg._on_knew()
     assert f"{m} из {m}" in dlg._summary_label.text()
-
-
-from src.ui.main_window import _DictWidget
 
 
 def test_study_btn_disabled_empty_dict(qapp):

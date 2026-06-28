@@ -1,10 +1,10 @@
 """Тесты _HistoryWidget (деталь-панель, word_clicked, HistoryWindow-обёртка)."""
 import pytest
 from PyQt6.QtWidgets import QApplication, QTextEdit
-from PyQt6.QtCore import Qt, QPoint
+from PyQt6.QtCore import QPoint
 
 from src.ui.history_window import _HistoryWidget, HistoryWindow, _WordClickTextEdit
-from src.core.history import TranslationHistory, HistoryEntry
+from src.core.history import TranslationHistory
 
 
 @pytest.fixture(scope="session")
@@ -94,6 +94,7 @@ def test_history_window_focus_search(qapp):
     hw = HistoryWindow(_history())
     hw.show()
     hw.focus_search()
+    QApplication.processEvents()   # flush pending focus events
     assert hw._widget._search.hasFocus()
     hw.close()
 

@@ -24,7 +24,7 @@ from loguru import logger
 from src.config import settings
 from src.utils.logger import setup_logger
 from src.ui.popup import TranslationPopup
-from src.core.capture import CaptureService, SelectionCaptureService
+from src.core.capture import CaptureService, SelectionCaptureService, DoubleCCService
 from src.core.translator import Translator, TranslationResult
 from src.core.phonetics import Phonetics
 from src.core.tts import TTS, init_pygame_mixer
@@ -115,19 +115,6 @@ def _create_tray_icon() -> QIcon:
 # ---------------------------------------------------------------------------
 # Вспомогательные функции
 # ---------------------------------------------------------------------------
-
-def truncate_for_translate(text: str, limit: int) -> str:
-    """Обрезает текст до limit символов по ближайшей границе предложения."""
-    if len(text) <= limit:
-        return text
-    cut = max(
-        text.rfind(". ", 0, limit),
-        text.rfind("! ", 0, limit),
-        text.rfind("? ", 0, limit),
-        text.rfind("\n",  0, limit),
-    )
-    return text[:cut + 1] if cut > limit // 2 else text[:limit]
-
 
 # ---------------------------------------------------------------------------
 # main()
@@ -484,7 +471,6 @@ def main() -> int:
     def on_tgt_done() -> None:
         popup.enable_tgt_button()
 
-    _TRANSLATE_MAX = 1500   # символов — больше DeepL отвечает слишком долго для popup
     _MILESTONES = frozenset({10, 25, 50, 100, 250, 500, 1000})
 
     def on_captured(text: str) -> None:
@@ -495,7 +481,7 @@ def main() -> int:
         loading_word = LOADING_WORDS.get(app_settings.target_lang, "translating")
         popup.start_loading(text, loading_word=loading_word)
 
-        translate_text = truncate_for_translate(text, _TRANSLATE_MAX)
+        translate_text = text
 
         def pipeline_task() -> None:
             try:
@@ -585,6 +571,11 @@ def main() -> int:
     sel_capture.enabled = app_settings.selection_translate
     sel_capture.start()
 
+    # --- Двойной Ctrl+C → копирует + переводит (с OCR-фолбеком) ---
+    double_cc = DoubleCCService()
+    double_cc.on_capture(capture_bridge.text_captured.emit)
+    double_cc.start()
+
     # --- Мониторинг системной темы (опрос реестра каждые 3 с) ---
     theme_watcher = ThemeWatcher()
     theme_watcher.theme_changed.connect(
@@ -596,6 +587,7 @@ def main() -> int:
         if _capture:
             _capture[0].stop()
         sel_capture.stop()
+        double_cc.stop()
         tts.stop()
         executor.shutdown(wait=False, cancel_futures=True)
 

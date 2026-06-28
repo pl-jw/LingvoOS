@@ -1,6 +1,5 @@
 """Тесты для src/core/dictionary.py"""
 import json
-import pytest
 from src.core.dictionary import Dictionary, DictionaryEntry, make_entry
 
 

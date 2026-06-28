@@ -6,9 +6,8 @@
   и не инициализировать аудио-оборудование в тестах.
 - _text_to_cache_path() тестируем напрямую: это чистая функция без побочных эффектов.
 """
-import asyncio
 from pathlib import Path
-from unittest.mock import patch, MagicMock, AsyncMock
+from unittest.mock import patch
 
 import pytest
 

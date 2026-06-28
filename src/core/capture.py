@@ -11,6 +11,7 @@
 - pyperclip.paste() читает буфер обмена синхронно.
 """
 import time
+import threading
 from typing import Callable, Optional
 import pyperclip
 from pynput.keyboard import Listener, Key, KeyCode, Controller as KbdController
@@ -288,3 +289,95 @@ class SelectionCaptureService:
                 pyperclip.copy(old)
             except Exception:
                 pass
+
+
+_VK_C = 67  # Virtual Key Code для клавиши C
+
+
+class DoubleCCService:
+    """Двойной Ctrl+C: копирует + переводит, с OCR-фолбеком.
+
+    Поток:
+      1-й Ctrl+C → сохраняет clipboard «до копирования»
+      2-й Ctrl+C (в пределах double_tap_ms) →
+        - clipboard изменился → text_callback(новый текст)
+        - clipboard НЕ изменился → OCR скриншот → text_callback(OCR-текст)
+    """
+
+    def __init__(self, double_tap_ms: int = 500) -> None:
+        self._text_callback: Optional[Callable[[str], None]] = None
+        self._listener: Optional[Listener] = None
+        self._pressed: set = set()
+        self._last_cc_time: float = 0.0
+        self._clipboard_before: str = ""
+        self._double_tap_ms = double_tap_ms
+        self.enabled: bool = True
+
+    def on_capture(self, callback: Callable[[str], None]) -> None:
+        self._text_callback = callback
+
+    def _is_ctrl_c(self, key) -> bool:
+        if not any(k in self._pressed for k in _CTRL_KEYS):
+            return False
+        return isinstance(key, KeyCode) and key.vk == _VK_C
+
+    def _on_press(self, key) -> None:
+        self._pressed.add(_key_id(key))
+        if self.enabled and self._is_ctrl_c(key):
+            self._handle_ctrl_c()
+
+    def _on_release(self, key) -> None:
+        self._pressed.discard(_key_id(key))
+
+    def _handle_ctrl_c(self) -> None:
+        now = time.monotonic()
+        elapsed_ms = (now - self._last_cc_time) * 1000
+
+        if elapsed_ms < self._double_tap_ms and self._last_cc_time > 0:
+            self._last_cc_time = 0.0
+            threading.Timer(0.15, self._check_and_emit).start()
+        else:
+            try:
+                self._clipboard_before = pyperclip.paste()
+            except Exception:
+                self._clipboard_before = ""
+            self._last_cc_time = now
+
+    def _check_and_emit(self) -> None:
+        """Вызывается через 150мс после второго Ctrl+C (в отдельном потоке)."""
+        try:
+            text = pyperclip.paste()
+        except Exception:
+            text = ""
+
+        if text and text.strip() and text != self._clipboard_before:
+            logger.info(f"DoubleCС: clipboard changed ({len(text)} симв.)")
+            if self._text_callback:
+                self._text_callback(text)
+            return
+
+        logger.info("DoubleCC: clipboard не изменился — пробуем OCR")
+        try:
+            from src.core.ocr import recognize
+            ocr_text = recognize()
+            if ocr_text and self._text_callback:
+                self._text_callback(ocr_text)
+            elif not ocr_text:
+                logger.warning("DoubleCC: OCR не вернул текст")
+        except Exception as e:
+            logger.error(f"DoubleCC: OCR ошибка: {e}")
+
+    def start(self) -> None:
+        if self._listener is not None:
+            return
+        self._listener = Listener(on_press=self._on_press, on_release=self._on_release)
+        self._listener.start()
+        logger.info("DoubleCCService запущен")
+
+    def stop(self) -> None:
+        if self._listener is None:
+            return
+        self._listener.stop()
+        self._listener = None
+        self._pressed.clear()
+        logger.info("DoubleCCService остановлен")
