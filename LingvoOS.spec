@@ -30,6 +30,11 @@ a = Analysis(
         'deepl',
         # pygame подсистемы
         'pygame.mixer',
+        # OCR (Pillow + pytesseract) — для двойного Ctrl+C фолбека
+        'PIL',
+        'PIL.Image',
+        'PIL.ImageGrab',
+        'pytesseract',
     ],
     hookspath=[],
     hooksconfig={},

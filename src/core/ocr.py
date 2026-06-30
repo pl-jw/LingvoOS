@@ -1,8 +1,11 @@
 """
-OCR — распознавание текста со скриншота активного окна.
+OCR — распознавание текста со скриншота экрана.
 
-Используется как фолбек при двойном Ctrl+C, когда копирование не сработало
-(защищённый PDF и т.п.): делаем скриншот → Tesseract OCR → текст.
+Используется в двух местах:
+  - фолбек при двойном Ctrl+C, когда копирование не сработало (защищённый PDF) →
+    скриншот активного окна → recognize()
+  - явный скриншот-перевод по Ctrl+Shift+O → пользователь выделяет область мышкой →
+    recognize_region(bbox)
 
 Требует установленного Tesseract:  winget install UB-Mannheim.TesseractOCR
 Если Tesseract недоступен — модуль сообщает об этом, но не падает.
@@ -10,11 +13,12 @@ OCR — распознавание текста со скриншота акти
 import ctypes
 import ctypes.wintypes
 from pathlib import Path
+from typing import Optional
 
 from loguru import logger
 
 
-def _find_tesseract() -> str | None:
+def _find_tesseract() -> Optional[str]:
     """Ищет tesseract.exe в стандартных путях Windows."""
     candidates = [
         r"C:\Program Files\Tesseract-OCR\tesseract.exe",
@@ -63,23 +67,29 @@ def _grab_active_window():
 
         return ImageGrab.grab(bbox=bbox)
     except Exception as e:
-        logger.error(f"OCR: ошибка скриншота: {e}")
+        logger.error(f"OCR: ошибка скриншота активного окна: {e}")
         return None
 
 
-def recognize() -> str:
-    """Делает скриншот активного окна и возвращает распознанный текст."""
-    if not _OCR_AVAILABLE:
-        return ""
+def grab_region(bbox: tuple[int, int, int, int]):
+    """Скриншот произвольной области экрана. bbox = (left, top, right, bottom)."""
+    try:
+        from PIL import ImageGrab
 
-    img = _grab_active_window()
-    if img is None:
-        return ""
+        if bbox[2] - bbox[0] < 5 or bbox[3] - bbox[1] < 5:
+            return None
+        return ImageGrab.grab(bbox=bbox)
+    except Exception as e:
+        logger.error(f"OCR: ошибка скриншота области: {e}")
+        return None
 
+
+def _ocr_image(img) -> str:
+    if img is None or not _OCR_AVAILABLE:
+        return ""
     try:
         import pytesseract
-        text = pytesseract.image_to_string(img, lang="eng+rus")
-        text = text.strip()
+        text = pytesseract.image_to_string(img, lang="eng+rus").strip()
         if text:
             logger.info(f"OCR: распознано {len(text)} симв.")
         else:
@@ -88,3 +98,17 @@ def recognize() -> str:
     except Exception as e:
         logger.error(f"OCR: ошибка распознавания: {e}")
         return ""
+
+
+def recognize() -> str:
+    """Делает скриншот активного окна и возвращает распознанный текст."""
+    if not _OCR_AVAILABLE:
+        return ""
+    return _ocr_image(_grab_active_window())
+
+
+def recognize_region(bbox: tuple[int, int, int, int]) -> str:
+    """Распознаёт текст в указанной прямоугольной области экрана."""
+    if not _OCR_AVAILABLE:
+        return ""
+    return _ocr_image(grab_region(bbox))

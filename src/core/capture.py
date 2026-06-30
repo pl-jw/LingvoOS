@@ -381,3 +381,60 @@ class DoubleCCService:
         self._listener = None
         self._pressed.clear()
         logger.info("DoubleCCService остановлен")
+
+
+class HotkeyTrigger:
+    """Глобальный хоткей → callback без аргументов (буфер обмена не трогает).
+
+    Использование:
+        h = HotkeyTrigger("ctrl+shift+o")
+        h.on_trigger(my_callback)
+        h.start()
+    """
+
+    def __init__(self, hotkey: str) -> None:
+        self.raw_hotkey = hotkey
+        self._spec = _parse_hotkey(hotkey)
+        self._callback: Optional[Callable[[], None]] = None
+        self._listener: Optional[Listener] = None
+        self._pressed: set = set()
+        logger.info(f"HotkeyTrigger initialized: '{hotkey}' → VK spec: {self._spec}")
+
+    def on_trigger(self, callback: Callable[[], None]) -> None:
+        self._callback = callback
+
+    def _matches(self, key) -> bool:
+        spec = self._spec
+        ctrl_ok  = (not spec["ctrl"])  or any(k in self._pressed for k in _CTRL_KEYS)
+        shift_ok = (not spec["shift"]) or any(k in self._pressed for k in _SHIFT_KEYS)
+        alt_ok   = (not spec["alt"])   or any(k in self._pressed for k in _ALT_KEYS)
+        if spec["vk"] is not None:
+            trigger_ok = isinstance(key, KeyCode) and key.vk == spec["vk"]
+        elif spec["special"] is not None:
+            trigger_ok = key == spec["special"]
+        else:
+            trigger_ok = False
+        return ctrl_ok and shift_ok and alt_ok and trigger_ok
+
+    def _on_press(self, key) -> None:
+        self._pressed.add(_key_id(key))
+        if self._matches(key) and self._callback:
+            self._callback()
+
+    def _on_release(self, key) -> None:
+        self._pressed.discard(_key_id(key))
+
+    def start(self) -> None:
+        if self._listener is not None:
+            return
+        self._listener = Listener(on_press=self._on_press, on_release=self._on_release)
+        self._listener.start()
+        logger.info(f"HotkeyTrigger слушает '{self.raw_hotkey}'")
+
+    def stop(self) -> None:
+        if self._listener is None:
+            return
+        self._listener.stop()
+        self._listener = None
+        self._pressed.clear()
+        logger.info("HotkeyTrigger остановлен")

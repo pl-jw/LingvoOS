@@ -24,7 +24,10 @@ from loguru import logger
 from src.config import settings
 from src.utils.logger import setup_logger
 from src.ui.popup import TranslationPopup
-from src.core.capture import CaptureService, SelectionCaptureService, DoubleCCService
+from src.ui.screenshot_overlay import ScreenshotOverlay
+from src.core.capture import (
+    CaptureService, SelectionCaptureService, DoubleCCService, HotkeyTrigger,
+)
 from src.core.translator import Translator, TranslationResult
 from src.core.phonetics import Phonetics
 from src.core.tts import TTS, init_pygame_mixer
@@ -33,6 +36,7 @@ from src.core.stats import TranslationStats
 from src.core.dictionary import Dictionary
 from src.core.dict_progress import DictionaryProgress
 from src.core.theme_watcher import ThemeWatcher
+from src.core import ocr
 from src.core.app_settings import (
     AppSettings, LANGUAGES, TTS_VOICES, LANG_VOICES, THEMES, SRC_VOICES, LOADING_WORDS,
 )
@@ -78,6 +82,10 @@ class AudioReadyBridge(QObject):
 
 class IpaBridge(QObject):
     ipa_ready = pyqtSignal(str)
+
+
+class ScreenshotBridge(QObject):
+    trigger = pyqtSignal()   # хоткей нажат в фоновом потоке → открыть оверлей в главном
 
 
 # ---------------------------------------------------------------------------
@@ -576,6 +584,51 @@ def main() -> int:
     double_cc.on_capture(capture_bridge.text_captured.emit)
     double_cc.start()
 
+    # --- Скриншот-перевод (Ctrl+Shift+O): выделяешь область мышкой → OCR → перевод ---
+    screenshot_bridge = ScreenshotBridge()
+    _overlay: list = []   # ссылка на открытый оверлей (0 или 1 элемент)
+
+    def open_screenshot_overlay() -> None:
+        if _overlay:
+            return
+        ov = ScreenshotOverlay()
+
+        def _on_region(bbox: tuple) -> None:
+            _overlay.clear()
+            popup.start_loading("", loading_word="распознаём текст")
+
+            def _ocr_task() -> None:
+                text = ocr.recognize_region(bbox)
+                if text:
+                    capture_bridge.text_captured.emit(text)
+                else:
+                    pipeline_bridge.result_ready.emit(
+                        PipelineResult(
+                            translation=TranslationResult(
+                                source_text="", translated_text="[не удалось распознать текст]",
+                                source_lang="?", target_lang=app_settings.target_lang, is_error=True,
+                            ),
+                            ipa="", audio_path_src=None, audio_path_tgt=None,
+                        )
+                    )
+
+            executor.submit(_ocr_task)
+
+        def _on_cancel() -> None:
+            _overlay.clear()
+
+        ov.region_selected.connect(_on_region)
+        ov.cancelled.connect(_on_cancel)
+        _overlay.append(ov)
+        ov.show()
+        ov.activateWindow()
+
+    screenshot_bridge.trigger.connect(open_screenshot_overlay)
+
+    screenshot_hotkey = HotkeyTrigger("ctrl+shift+o")
+    screenshot_hotkey.on_trigger(screenshot_bridge.trigger.emit)
+    screenshot_hotkey.start()
+
     # --- Мониторинг системной темы (опрос реестра каждые 3 с) ---
     theme_watcher = ThemeWatcher()
     theme_watcher.theme_changed.connect(
@@ -588,6 +641,7 @@ def main() -> int:
             _capture[0].stop()
         sel_capture.stop()
         double_cc.stop()
+        screenshot_hotkey.stop()
         tts.stop()
         executor.shutdown(wait=False, cancel_futures=True)
 
