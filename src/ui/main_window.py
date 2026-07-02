@@ -31,6 +31,7 @@ from src.core.history import TranslationHistory
 from src.core.stats import TranslationStats
 from src.core.dictionary import Dictionary, DictionaryEntry, make_entry
 from src.ui.history_window import _HistoryWidget
+from src.ui.translate_tab import TranslateWidget
 
 
 # ---------------------------------------------------------------------------
@@ -438,7 +439,7 @@ class WordLookupPopup(QFrame):
 # ---------------------------------------------------------------------------
 
 class MainWindow(QMainWindow):
-    """Главное окно с тремя вкладками: История, Статистика, Словарь."""
+    """Главное окно с четырьмя вкладками: История, Статистика, Словарь, Перевод."""
 
     def __init__(
         self,
@@ -507,6 +508,17 @@ class MainWindow(QMainWindow):
             parent=self,
         )
         tabs.addTab(self._dict_widget, "Словарь")
+
+        # Вкладка Перевод (ручной ввод)
+        self._translate_widget = TranslateWidget(
+            translator=self._translator,
+            executor=self._executor,
+            dictionary=self._dictionary,
+            app_settings=self._app_settings,
+            parent=self,
+        )
+        self._translate_widget.word_saved.connect(self._dict_widget.populate)
+        tabs.addTab(self._translate_widget, "Перевод")
 
         self._tabs = tabs
         tabs.currentChanged.connect(self._on_tab_changed)
@@ -658,3 +670,4 @@ class MainWindow(QMainWindow):
         """)
         self._stats_widget.apply_theme(c)
         self._dict_widget.apply_theme(c)
+        self._translate_widget.apply_theme(c)

@@ -26,11 +26,11 @@ def _make_window(qapp) -> MainWindow:
 # MainWindow — структура
 # ------------------------------------------------------------------
 
-def test_three_tabs_exist(qapp):
+def test_four_tabs_exist(qapp):
     w = _make_window(qapp)
     tabs = w.findChild(QTabWidget)
     assert tabs is not None
-    assert tabs.count() == 3
+    assert tabs.count() == 4
 
 
 def test_tab_labels(qapp):
@@ -40,6 +40,7 @@ def test_tab_labels(qapp):
     assert "История" in labels
     assert "Статистика" in labels
     assert "Словарь" in labels
+    assert "Перевод" in labels
 
 
 def test_geometry_defaults_in_settings(qapp):

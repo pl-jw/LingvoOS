@@ -7,6 +7,7 @@ phonemizer>=3.2.1
 pygame>=2.5.0
 Pillow>=10.0.0
 pytesseract>=0.3.10
+langdetect>=1.0.9
 python-dotenv>=1.0.0
 loguru>=0.7.0
 pydantic>=2.5.0
