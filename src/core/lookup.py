@@ -10,11 +10,32 @@ import urllib.request
 from typing import Optional
 
 
+def _looks_like_code(text: str) -> bool:
+    """True для технических строк (snake_case, camelCase, URL), которые не являются языком."""
+    words = text.strip().split()
+    if not words:
+        return True
+    if any(w.startswith(("http", "www", "://", "//")) for w in words):
+        return True
+    if len(words) == 1:
+        w = words[0]
+        if "_" in w:                                           # snake_case
+            return True
+        if any(c.isupper() for c in w[1:]) and any(c.islower() for c in w):
+            return True                                        # camelCase
+    return False
+
+
 def detect_lang(text: str) -> str:
-    """Возвращает ISO-код языка (en, ru, de, …) или '?' при ошибке."""
+    """Возвращает ISO-код языка (en, ru, de, …) или '?' при ошибке/неуверенности."""
+    if _looks_like_code(text):
+        return "?"
     try:
-        from langdetect import detect
-        return detect(text.strip()) or "?"
+        from langdetect import detect_langs
+        results = detect_langs(text.strip())
+        if not results or results[0].prob < 0.75:
+            return "?"
+        return str(results[0].lang)
     except Exception:
         return "?"
 
@@ -41,6 +62,8 @@ _POS_RU: dict[str, str] = {
 
 def lang_name(code: str) -> str:
     """Возвращает русское название языка по ISO-коду."""
+    if code == "?":
+        return "Не определён"
     return _LANG_NAMES.get(code, code.upper())
 
 

@@ -174,11 +174,13 @@ class TranslateWidget(QWidget):
                 # Для коротких фраз ищем POS в English-стороне
                 lookup_data: Optional[dict] = None
                 if len(text.split()) <= 4:
+                    first_en = translation.split("/")[0].split(",")[0].strip()
                     if detected == "en":
                         lookup_data = lookup.lookup_english(text)
+                    elif detected == "?":
+                        # Язык неизвестен — пробуем источник, затем перевод
+                        lookup_data = lookup.lookup_english(text) or lookup.lookup_english(first_en)
                     else:
-                        # Ищем первое слово английского перевода
-                        first_en = translation.split("/")[0].split(",")[0].strip()
                         lookup_data = lookup.lookup_english(first_en)
 
                 if gen == self._gen:

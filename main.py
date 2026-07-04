@@ -200,6 +200,21 @@ def main() -> int:
                 app_settings.main_win_x, app_settings.main_win_y,
                 app_settings.main_win_w, app_settings.main_win_h,
             )
+            # Проверяем что заголовок окна виден хотя бы на одном экране.
+            # Сохранённая позиция может быть от отключённого монитора.
+            from PyQt6.QtCore import QPoint
+            geo = w.geometry()
+            title_mid = QPoint(geo.x() + geo.width() // 2, geo.y())
+            on_screen = any(
+                s.availableGeometry().contains(title_mid)
+                for s in QApplication.screens()
+            )
+            if not on_screen:
+                avail = QApplication.primaryScreen().availableGeometry()
+                w.move(
+                    avail.x() + (avail.width() - geo.width()) // 2,
+                    avail.y() + (avail.height() - geo.height()) // 2,
+                )
         w.destroyed.connect(lambda: _mw.clear())
         _mw.append(w)
         w.show()
