@@ -1,13 +1,14 @@
 """
-Вкладка ручного перевода: пользователь вводит текст на любом языке →
-программа определяет язык, переводит через DeepL, показывает часть речи
-и пример использования из Free Dictionary API (для английских слов).
+Вкладка ручного перевода: выбор направления языков, ввод текста,
+Enter → перевод, POS + пример из Free Dictionary API.
 
 ОБУЧЕНИЕ:
-- pyqtSignal(object) принимает любой Python-объект — удобно передавать
-  dict из фонового потока вместо создания отдельного dataclass.
-- word_saved сигнал позволяет MainWindow обновить вкладку Словарь без
-  прямой зависимости TranslateWidget → _DictWidget.
+- _InputEdit переопределяет keyPressEvent: голый Enter запускает перевод,
+  Shift+Enter вставляет перенос строки — стандартная UX-конвенция чатов.
+- QComboBox.currentData() возвращает userData (код языка), а не видимый текст.
+  Это надёжнее, чем парсить строку с флагом или убирать скобки.
+- word_saved — сигнал без данных; MainWindow подписывается на него и обновляет
+  вкладку Словарь, не зная деталей TranslateWidget.
 """
 from __future__ import annotations
 
@@ -16,22 +17,78 @@ from typing import Optional
 
 from PyQt6.QtCore import Qt, QObject, pyqtSignal
 from PyQt6.QtWidgets import (
-    QFrame, QHBoxLayout, QLabel, QPushButton,
+    QComboBox, QFrame, QHBoxLayout, QLabel, QPushButton,
     QSizePolicy, QTextEdit, QVBoxLayout, QWidget,
 )
 
 from src.core.dictionary import Dictionary, make_entry
 
 
+# Языки-источники: "AUTO" → DeepL определяет сам
+_SOURCE_LANGS: list[tuple[str, str]] = [
+    ("AUTO", "Авто"),
+    ("RU",   "Русский"),
+    ("EN",   "Английский"),
+    ("DE",   "Немецкий"),
+    ("FR",   "Французский"),
+    ("ES",   "Испанский"),
+    ("IT",   "Итальянский"),
+    ("PL",   "Польский"),
+    ("UK",   "Украинский"),
+    ("ZH",   "Китайский"),
+    ("JA",   "Японский"),
+    ("KO",   "Корейский"),
+    ("TR",   "Турецкий"),
+    ("NL",   "Нидерландский"),
+    ("PT",   "Португальский"),
+    ("CS",   "Чешский"),
+    ("SV",   "Шведский"),
+    ("AR",   "Арабский"),
+]
+
+# Языки-цели: DeepL использует детальные коды (EN-GB, PT-PT и т.д.)
+_TARGET_LANGS: list[tuple[str, str]] = [
+    ("RU",    "Русский"),
+    ("EN-GB", "Английский"),
+    ("DE",    "Немецкий"),
+    ("FR",    "Французский"),
+    ("ES",    "Испанский"),
+    ("IT",    "Итальянский"),
+    ("PL",    "Польский"),
+    ("UK",    "Украинский"),
+    ("ZH",    "Китайский"),
+    ("JA",    "Японский"),
+    ("KO",    "Корейский"),
+    ("TR",    "Турецкий"),
+    ("NL",    "Нидерландский"),
+    ("PT-PT", "Португальский"),
+    ("CS",    "Чешский"),
+]
+
+
+class _InputEdit(QTextEdit):
+    """QTextEdit с перехватом Enter: Enter → сигнал перевода, Shift+Enter → новая строка."""
+
+    enter_pressed = pyqtSignal()
+
+    def keyPressEvent(self, event) -> None:
+        is_enter = event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+        shift_held = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+        if is_enter and not shift_held:
+            self.enter_pressed.emit()
+            return
+        super().keyPressEvent(event)
+
+
 class _Bridge(QObject):
-    result_ready = pyqtSignal(str, str, object)  # (lang_text, translation, lookup|None)
+    result_ready = pyqtSignal(str, str, object)  # (detected_src, translation, lookup|None)
     error        = pyqtSignal(str)
 
 
 class TranslateWidget(QWidget):
-    """Виджет вкладки «Перевод»."""
+    """Вкладка «Перевод»: выбор языков, ввод текста, Enter для перевода."""
 
-    word_saved = pyqtSignal()  # испускается когда слово добавлено в словарь
+    word_saved = pyqtSignal()
 
     def __init__(
         self,
@@ -65,32 +122,62 @@ class TranslateWidget(QWidget):
         layout.setSpacing(10)
         layout.setContentsMargins(16, 16, 16, 16)
 
-        self._input = QTextEdit()
-        self._input.setPlaceholderText("Введите текст на любом языке…")
-        self._input.setMaximumHeight(120)
-        self._input.setSizePolicy(
-            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
-        )
-        self._input.textChanged.connect(self._on_input_changed)
-        layout.addWidget(self._input)
+        # ── Строка языков ──
+        lang_row = QHBoxLayout()
+        lang_row.setSpacing(8)
 
-        row = QHBoxLayout()
-        self._lang_label = QLabel("Язык: —")
-        self._lang_label.setObjectName("mt_sub")
-        row.addWidget(self._lang_label)
-        row.addStretch()
+        self._src_combo = QComboBox()
+        self._src_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        for code, name in _SOURCE_LANGS:
+            self._src_combo.addItem(name, code)
+
+        arrow = QLabel("→")
+        arrow.setObjectName("mt_arrow")
+        arrow.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        arrow.setFixedWidth(20)
+
+        self._tgt_combo = QComboBox()
+        self._tgt_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        default_tgt = self._settings.target_lang.upper()
+        for code, name in _TARGET_LANGS:
+            self._tgt_combo.addItem(name, code)
+            if code == default_tgt or code.startswith(default_tgt.split("-")[0]):
+                self._tgt_combo.setCurrentIndex(self._tgt_combo.count() - 1)
+
         self._translate_btn = QPushButton("Перевести")
         self._translate_btn.setEnabled(False)
+        self._translate_btn.setFixedWidth(110)
         self._translate_btn.clicked.connect(self._on_translate)
-        row.addWidget(self._translate_btn)
-        layout.addLayout(row)
 
+        lang_row.addWidget(self._src_combo)
+        lang_row.addWidget(arrow)
+        lang_row.addWidget(self._tgt_combo)
+        lang_row.addSpacing(8)
+        lang_row.addWidget(self._translate_btn)
+        layout.addLayout(lang_row)
+
+        # ── Поле ввода ──
+        self._input = _InputEdit()
+        self._input.setPlaceholderText("Введите текст… (Enter — перевести, Shift+Enter — новая строка)")
+        self._input.setMaximumHeight(120)
+        self._input.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self._input.textChanged.connect(self._on_input_changed)
+        self._input.enter_pressed.connect(self._on_translate)
+        layout.addWidget(self._input)
+
+        # ── Метка определённого языка (видна только при Авто) ──
+        self._lang_label = QLabel()
+        self._lang_label.setObjectName("mt_sub")
+        self._lang_label.setVisible(False)
+        layout.addWidget(self._lang_label)
+
+        # ── Разделитель ──
         sep = QFrame()
         sep.setFrameShape(QFrame.Shape.HLine)
         sep.setObjectName("mt_sep")
         layout.addWidget(sep)
 
-        # --- результаты ---
+        # ── Результаты ──
         self._translation_label = QLabel()
         self._translation_label.setObjectName("mt_translation")
         self._translation_label.setWordWrap(True)
@@ -115,7 +202,7 @@ class TranslateWidget(QWidget):
         self._example_label.setVisible(False)
         layout.addWidget(self._example_label)
 
-        # --- действия ---
+        # ── Действия ──
         sep2 = QFrame()
         sep2.setFrameShape(QFrame.Shape.HLine)
         sep2.setObjectName("mt_sep")
@@ -138,10 +225,7 @@ class TranslateWidget(QWidget):
     # ------------------------------------------------------------------
 
     def _on_input_changed(self) -> None:
-        has_text = bool(self._input.toPlainText().strip())
-        self._translate_btn.setEnabled(has_text)
-        if not has_text:
-            self._lang_label.setText("Язык: —")
+        self._translate_btn.setEnabled(bool(self._input.toPlainText().strip()))
 
     def _on_translate(self) -> None:
         text = self._input.toPlainText().strip()
@@ -149,12 +233,16 @@ class TranslateWidget(QWidget):
             return
 
         self._gen += 1
-        gen = self._gen
-        target_lang  = self._settings.target_lang
-        translator   = self._translator
+        gen         = self._gen
+        src_code    = self._src_combo.currentData()          # "AUTO", "RU", "EN", …
+        tgt_code    = self._tgt_combo.currentData()          # "RU", "EN-GB", …
+        source_lang = None if src_code == "AUTO" else src_code
+        target_lang = tgt_code
+        translator  = self._translator
 
         self._translate_btn.setEnabled(False)
         self._translation_label.setText("Переводим…")
+        self._lang_label.setVisible(False)
         self._pos_label.setVisible(False)
         self._phonetic_label.setVisible(False)
         self._example_label.setVisible(False)
@@ -165,38 +253,43 @@ class TranslateWidget(QWidget):
             try:
                 from src.core import lookup
 
-                detected     = lookup.detect_lang(text)
-                lang_display = f"{lookup.lang_name(detected)} → {target_lang.upper()}"
-
-                result      = translator.translate(text, target_lang=target_lang)
+                result      = translator.translate(text, target_lang=target_lang,
+                                                   source_lang=source_lang)
+                detected    = result.source_lang          # DeepL всегда возвращает определённый язык
                 translation = result.translated_text
 
-                # Для коротких фраз ищем POS в English-стороне
+                # POS-поиск: ищем в словаре английскую сторону
                 lookup_data: Optional[dict] = None
                 if len(text.split()) <= 4:
-                    first_en = translation.split("/")[0].split(",")[0].strip()
-                    if detected == "en":
-                        lookup_data = lookup.lookup_english(text)
-                    elif detected == "?":
-                        # Язык неизвестен — пробуем источник, затем перевод
-                        lookup_data = lookup.lookup_english(text) or lookup.lookup_english(first_en)
-                    else:
-                        lookup_data = lookup.lookup_english(first_en)
+                    src_is_en  = (source_lang or detected or "").upper().startswith("EN")
+                    tgt_is_en  = target_lang.upper().startswith("EN")
+                    en_word    = text if src_is_en else (
+                        translation.split("/")[0].split(",")[0].strip() if tgt_is_en else None
+                    )
+                    if en_word:
+                        lookup_data = lookup.lookup_english(en_word)
 
                 if gen == self._gen:
-                    self._bridge.result_ready.emit(lang_display, translation, lookup_data)
+                    self._bridge.result_ready.emit(detected, translation, lookup_data)
             except Exception as e:
                 if gen == self._gen:
                     self._bridge.error.emit(str(e))
 
         self._executor.submit(_task)
 
-    def _on_result(self, lang_text: str, translation: str, lookup_data) -> None:
-        self._lang_label.setText(f"Язык: {lang_text}")
+    def _on_result(self, detected_src: str, translation: str, lookup_data) -> None:
         self._translation_label.setText(translation)
         self._translate_btn.setEnabled(True)
         self._current_source      = self._input.toPlainText().strip()
         self._current_translation = translation
+
+        # Показываем определённый язык только когда источник стоит «Авто»
+        if self._src_combo.currentData() == "AUTO":
+            from src.core.lookup import lang_name
+            self._lang_label.setText(f"Определён язык: {lang_name(detected_src.lower())}")
+            self._lang_label.setVisible(True)
+        else:
+            self._lang_label.setVisible(False)
 
         if lookup_data:
             pos_parts = [lookup_data["pos_ru"]]
@@ -225,7 +318,7 @@ class TranslateWidget(QWidget):
         entry = make_entry(
             word=self._current_source,
             translation=self._current_translation,
-            target_lang=self._settings.target_lang,
+            target_lang=self._tgt_combo.currentData(),
         )
         self._dictionary.add(entry)
         self._dictionary.save()
@@ -241,14 +334,25 @@ class TranslateWidget(QWidget):
         bg = c["bg"].name() if hasattr(c["bg"], "name") else c["bg"]
         self.setStyleSheet(f"""
             QWidget {{ background: {bg}; }}
+            QComboBox {{
+                background: {c['surface']}; color: {c['text']};
+                border: 1px solid {c['hover']}; border-radius: 4px;
+                padding: 4px 8px; min-height: 28px;
+            }}
+            QComboBox::drop-down {{ border: none; width: 20px; }}
+            QComboBox QAbstractItemView {{
+                background: {c['surface']}; color: {c['text']};
+                selection-background-color: {c['accent']};
+                selection-color: {bg};
+                border: 1px solid {c['hover']};
+            }}
             QTextEdit {{
                 background: {c['surface']}; color: {c['text']};
                 border: 1px solid {c['hover']}; border-radius: 6px;
                 padding: 8px; font-size: 14px;
             }}
-            QLabel#mt_sub {{
-                color: {c['subtext']}; font-size: 12px; background: transparent;
-            }}
+            QLabel#mt_arrow  {{ color: {c['subtext']}; background: transparent; font-size: 14px; }}
+            QLabel#mt_sub    {{ color: {c['subtext']}; font-size: 12px; background: transparent; }}
             QLabel#mt_translation {{
                 color: {c['accent']}; font-size: 17px; font-weight: bold;
                 background: transparent; padding: 4px 0;
@@ -262,13 +366,11 @@ class TranslateWidget(QWidget):
                 color: {c['subtext']}; font-size: 13px;
                 background: transparent; font-style: italic;
             }}
-            QFrame#mt_sep {{
-                background: {c['surface']}; max-height: 1px; border: none;
-            }}
+            QFrame#mt_sep {{ background: {c['surface']}; max-height: 1px; border: none; }}
             QPushButton {{
                 background: {c['surface']}; color: {c['text']};
                 border: 1px solid {c['pressed']}; border-radius: 4px;
-                padding: 6px 20px; min-height: 30px; font-size: 13px;
+                padding: 6px 14px; min-height: 28px; font-size: 13px;
             }}
             QPushButton:hover   {{ background: {c['hover']}; }}
             QPushButton:pressed {{ background: {c['pressed']}; }}
