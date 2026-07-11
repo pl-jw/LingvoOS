@@ -16,7 +16,7 @@ from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QFrame, QApplication, QScrollArea,
 )
-from PyQt6.QtCore import Qt, QTimer, QPoint, pyqtSignal, QPropertyAnimation
+from PyQt6.QtCore import Qt, QTimer, QPoint, pyqtSignal, QPropertyAnimation, QEvent
 from PyQt6.QtGui import QColor, QFont, QPainter, QBrush, QCursor
 from loguru import logger
 
@@ -165,7 +165,10 @@ class TranslationPopup(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setBrush(QBrush(self._bg))
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawRoundedRect(self.rect(), 12, 12)
+        if self.isMaximized():
+            painter.drawRect(self.rect())
+        else:
+            painter.drawRoundedRect(self.rect(), 12, 12)
 
     # ------------------------------------------------------------------
     # Изменение размера и перетаскивание — чисто Qt, без nativeEvent
@@ -228,6 +231,11 @@ class TranslationPopup(QWidget):
             if self._resize_dir and self._resize_start_global is not None:
                 self._do_resize(gp)
             elif self._drag_start_global is not None:
+                if self.isMaximized():
+                    self._on_max_clicked()
+                    # Recalculate drag start so the window doesn't jump
+                    self._drag_start_global = gp
+                    self._drag_start_pos = self.pos()
                 delta = gp - self._drag_start_global
                 self.move(self._drag_start_pos + delta)
         event.accept()
@@ -238,6 +246,28 @@ class TranslationPopup(QWidget):
         self._resize_start_geo = None
         self._drag_start_global = None
         event.accept()
+
+    def mouseDoubleClickEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            if not self._get_resize_dir(event.position().toPoint()):
+                self._on_max_clicked()
+                event.accept()
+                return
+        super().mouseDoubleClickEvent(event)
+
+    def changeEvent(self, event) -> None:
+        if event.type() == QEvent.Type.WindowStateChange:
+            if self.isMaximized():
+                self._btn_max.setText("⧉")
+                self._btn_max.setToolTip("Восстановить")
+            else:
+                self._btn_max.setText("□")
+                self._btn_max.setToolTip("Развернуть")
+        super().changeEvent(event)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._update_scroll_max_height()
 
     def _do_resize(self, gp: QPoint) -> None:
         dx = gp.x() - self._resize_start_global.x()
@@ -285,7 +315,7 @@ class TranslationPopup(QWidget):
         self._build_bottom_row(root)
 
     def _build_top_row(self, root: QVBoxLayout) -> None:
-        """Верхняя строка: оригинальный текст + кнопка pin + кнопка закрытия."""
+        """Верхняя строка: оригинальный текст + кнопка pin + кнопка сворачивания + кнопка разворачивания + кнопка закрытия."""
         top_row = QHBoxLayout()
         top_row.setSpacing(4)
 
@@ -298,6 +328,18 @@ class TranslationPopup(QWidget):
         self._btn_pin.setToolTip("Закрепить — popup не будет перемещаться при новых переводах")
         self._btn_pin.clicked.connect(self._on_pin_clicked)
         top_row.addWidget(self._btn_pin, alignment=Qt.AlignmentFlag.AlignTop)
+
+        self._btn_min = QPushButton("–")
+        self._btn_min.setFixedSize(22, 22)
+        self._btn_min.setToolTip("Свернуть")
+        self._btn_min.clicked.connect(self._on_min_clicked)
+        top_row.addWidget(self._btn_min, alignment=Qt.AlignmentFlag.AlignTop)
+
+        self._btn_max = QPushButton("□")
+        self._btn_max.setFixedSize(22, 22)
+        self._btn_max.setToolTip("Развернуть")
+        self._btn_max.clicked.connect(self._on_max_clicked)
+        top_row.addWidget(self._btn_max, alignment=Qt.AlignmentFlag.AlignTop)
 
         self._btn_close = QPushButton("×")
         self._btn_close.setFixedSize(22, 22)
@@ -373,6 +415,15 @@ class TranslationPopup(QWidget):
         if self._accent_override:
             colors["accent"] = self._accent_override
         self._update_pin_style(colors)
+
+    def _on_min_clicked(self) -> None:
+        self.showMinimized()
+
+    def _on_max_clicked(self) -> None:
+        if self.isMaximized():
+            self.showNormal()
+        else:
+            self.showMaximized()
 
     def arm_close_timer(self, timeout_sec: int) -> None:
         """Запускает таймер автозакрытия. 0 или pinned — ничего не делает."""
@@ -468,6 +519,20 @@ class TranslationPopup(QWidget):
             }}
             QPushButton:hover {{ color: {c['red']}; }}
         """)
+        self._btn_min.setStyleSheet(f"""
+            QPushButton {{
+                background: transparent; color: {c['subtext']};
+                border: none; font-size: 16px; padding: 0;
+            }}
+            QPushButton:hover {{ color: {c['accent']}; }}
+        """)
+        self._btn_max.setStyleSheet(f"""
+            QPushButton {{
+                background: transparent; color: {c['subtext']};
+                border: none; font-size: 16px; padding: 0;
+            }}
+            QPushButton:hover {{ color: {c['accent']}; }}
+        """)
         self._update_pin_style(c)
         # Перевод — тоже через setFont (внутри QScrollArea stylesheet font-size ненадёжен)
         trans_font = QFont(self._trans_font_family) if self._trans_font_family else QFont()
@@ -532,6 +597,8 @@ class TranslationPopup(QWidget):
 
     def start_loading(self, original: str, loading_word: str = "переводим") -> None:
         """Показывает popup сразу с анимацией загрузки. Вызывать при нажатии хоткея."""
+        if self.isMinimized() or (not self._pinned and self.isMaximized()):
+            self.showNormal()
         if not self._pinned:
             self._user_resized = False   # новый запрос — сбрасываем ручной resize
         self._loading_word = loading_word

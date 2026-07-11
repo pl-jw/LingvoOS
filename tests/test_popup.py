@@ -11,7 +11,7 @@
 """
 import pytest
 from PyQt6.QtWidgets import QApplication
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QEvent
 
 from src.ui.popup import TranslationPopup
 
@@ -477,4 +477,105 @@ def test_force_topmost_called_on_show_and_translation(monkeypatch, popup: Transl
     # 2. Показ перевода
     popup.show_translation("test", "тест")
     assert called_count >= 1
+
+
+def test_minimize_button_calls_show_minimized(monkeypatch, popup: TranslationPopup) -> None:
+    """Клик по кнопке сворачивания вызывает showMinimized."""
+    minimized_called = False
+    def mock_show_minimized():
+        nonlocal minimized_called
+        minimized_called = True
+
+    monkeypatch.setattr(popup, "showMinimized", mock_show_minimized)
+    popup._btn_min.click()
+    assert minimized_called
+
+
+def test_maximize_button_toggles_maximize(popup: TranslationPopup) -> None:
+    """Клик по кнопке разворачивания переключает максимизированное состояние."""
+    assert not popup.isMaximized()
+    
+    popup._btn_max.click()
+    assert popup.isMaximized()
+    assert popup._btn_max.text() == "⧉"
+    assert popup._btn_max.toolTip() == "Восстановить"
+
+    popup._btn_max.click()
+    assert not popup.isMaximized()
+    assert popup._btn_max.text() == "□"
+    assert popup._btn_max.toolTip() == "Развернуть"
+
+
+def test_double_click_toggles_maximize(popup: TranslationPopup) -> None:
+    """Двойной клик по попапу переключает максимизированное состояние."""
+    from PyQt6.QtGui import QMouseEvent
+    from PyQt6.QtCore import QPointF
+    
+    assert not popup.isMaximized()
+
+    # Симулируем двойной клик левой кнопкой мыши по центру
+    event = QMouseEvent(
+        QEvent.Type.MouseButtonDblClick,
+        QPointF(100, 50),
+        Qt.MouseButton.LeftButton,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier
+    )
+    popup.mouseDoubleClickEvent(event)
+    assert popup.isMaximized()
+
+    popup.mouseDoubleClickEvent(event)
+    assert not popup.isMaximized()
+
+
+def test_drag_maximized_restores_window(popup: TranslationPopup) -> None:
+    """Перетаскивание максимизированного окна восстанавливает его."""
+    from PyQt6.QtGui import QMouseEvent
+    from PyQt6.QtCore import QPointF
+
+    popup.showMaximized()
+    assert popup.isMaximized()
+
+    # Нажатие кнопки мыши
+    press_event = QMouseEvent(
+        QEvent.Type.MouseButtonPress,
+        QPointF(100, 50),
+        Qt.MouseButton.LeftButton,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier
+    )
+    popup.mousePressEvent(press_event)
+
+    # Перемещение
+    move_event = QMouseEvent(
+        QEvent.Type.MouseMove,
+        QPointF(110, 60),
+        Qt.MouseButton.LeftButton,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier
+    )
+    popup.mouseMoveEvent(move_event)
+    
+    assert not popup.isMaximized()
+
+
+def test_start_loading_restores_minimized_or_maximized(popup: TranslationPopup) -> None:
+    """start_loading() восстанавливает свернутое или максимизированное (если не pinned) окно."""
+    # 1. Свернутое окно
+    popup.showMinimized()
+    popup.start_loading("test")
+    assert not popup.isMinimized()
+
+    # 2. Максимизированное не-pinned окно
+    popup.showMaximized()
+    assert popup.isMaximized()
+    popup.start_loading("test")
+    assert not popup.isMaximized()
+
+    # 3. Максимизированное pinned окно должно оставаться максимизированным
+    popup._on_pin_clicked()  # pin it
+    popup.showMaximized()
+    assert popup.isMaximized()
+    popup.start_loading("test")
+    assert popup.isMaximized()
 
