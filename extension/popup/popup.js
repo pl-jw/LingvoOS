@@ -31,6 +31,7 @@ const btnCopyResult = $("#btn-copy-result");
 const btnTtsResult = $("#btn-tts-result");
 const btnDictResult = $("#btn-dict-result");
 const recentHistory = $("#recent-history");
+const btnTranslatePage = $("#btn-translate-page");
 const btnDashboard = $("#btn-dashboard");
 const btnSettings = $("#btn-settings");
 const settingsPanel = $("#settings-panel");
@@ -67,6 +68,9 @@ async function init() {
 
   // Загружаем историю
   loadRecentHistory();
+
+  // Состояние кнопки перевода страницы
+  checkPageTranslateState();
 
   // Фокус на поле ввода
   inputText.focus();
@@ -231,6 +235,62 @@ async function loadRecentHistory() {
 function truncate(str, len) {
   return str.length > len ? str.slice(0, len - 1) + "…" : str;
 }
+
+// ─── Перевод страницы ─────────────────────────────────────────────
+
+async function getActiveTab() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  return tab;
+}
+
+async function checkPageTranslateState() {
+  try {
+    const tab = await getActiveTab();
+    if (!tab) return;
+    const resp = await chrome.tabs.sendMessage(tab.id, { action: "getPageTranslateState" });
+    updatePageTranslateBtn(resp?.pageTranslated ?? false);
+  } catch {
+    // Content script not available on this page (chrome://, etc.)
+    btnTranslatePage.disabled = true;
+    btnTranslatePage.textContent = "🌐 Перевести страницу";
+  }
+}
+
+function updatePageTranslateBtn(translated) {
+  btnTranslatePage.disabled = false;
+  if (translated) {
+    btnTranslatePage.textContent = "↩ Показать оригинал";
+    btnTranslatePage.classList.add("translated");
+  } else {
+    btnTranslatePage.textContent = "🌐 Перевести страницу";
+    btnTranslatePage.classList.remove("translated");
+  }
+}
+
+btnTranslatePage.addEventListener("click", async () => {
+  const tab = await getActiveTab();
+  if (!tab) return;
+
+  const isTranslated = btnTranslatePage.classList.contains("translated");
+  btnTranslatePage.disabled = true;
+  btnTranslatePage.textContent = isTranslated ? "↩ Восстанавливаем…" : "🌐 Переводим…";
+
+  try {
+    if (isTranslated) {
+      await chrome.tabs.sendMessage(tab.id, { action: "restorePage" });
+      updatePageTranslateBtn(false);
+    } else {
+      await chrome.tabs.sendMessage(tab.id, {
+        action: "translatePage",
+        targetLang: currentSettings.targetLang || "RU",
+      });
+      updatePageTranslateBtn(true);
+    }
+  } catch {
+    btnTranslatePage.disabled = false;
+    btnTranslatePage.textContent = "🌐 Перевести страницу";
+  }
+});
 
 // ─── Dashboard ──────────────────────────────────────────────────
 

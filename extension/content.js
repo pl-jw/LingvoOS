@@ -119,6 +119,7 @@
     let posY = y - 36;
     if (posX + 32 > vw) posX = x - 36;
     if (posY < 4) posY = y + 12;
+    if (posY + 28 > vh) posY = vh - 32;
 
     triggerEl.style.left = `${posX}px`;
     triggerEl.style.top = `${posY}px`;
@@ -506,6 +507,102 @@
     if (e.key === "Escape") {
       hideTrigger();
       hidePopup();
+    }
+  });
+
+  // ─── Перевод всей страницы ────────────────────────────────────
+
+  const SKIP_TAGS = new Set([
+    "SCRIPT", "STYLE", "NOSCRIPT", "CODE", "PRE", "KBD", "SAMP",
+    "INPUT", "TEXTAREA", "SELECT", "OPTION", "IFRAME", "OBJECT",
+    "EMBED", "MATH", "SVG", "CANVAS", "HEAD", "META", "LINK", "TITLE",
+  ]);
+
+  let pageTranslated = false;
+  const originalTexts = new Map(); // WeakMap не нужен — нам нужна итерация
+
+  function collectTextNodes() {
+    const nodes = [];
+    const walker = document.createTreeWalker(
+      document.body,
+      NodeFilter.SHOW_TEXT,
+      {
+        acceptNode(node) {
+          const p = node.parentElement;
+          if (!p) return NodeFilter.FILTER_REJECT;
+          if (SKIP_TAGS.has(p.tagName)) return NodeFilter.FILTER_REJECT;
+          if (p.closest("script,style,noscript,code,pre,[contenteditable]"))
+            return NodeFilter.FILTER_REJECT;
+          const text = node.textContent.trim();
+          if (!text || text.length < 2) return NodeFilter.FILTER_SKIP;
+          return NodeFilter.FILTER_ACCEPT;
+        },
+      }
+    );
+    let n;
+    while ((n = walker.nextNode())) nodes.push(n);
+    return nodes;
+  }
+
+  async function translatePage(targetLang) {
+    if (pageTranslated) return;
+    const nodes = collectTextNodes();
+    if (!nodes.length) return;
+
+    // Сохраняем оригиналы
+    originalTexts.clear();
+    for (const n of nodes) originalTexts.set(n, n.textContent);
+
+    // Батчи: ≤50 строк и ≤4000 символов каждый (DeepL лимиты)
+    const batches = [];
+    let cur = [], curLen = 0;
+    for (const n of nodes) {
+      const t = n.textContent;
+      if (cur.length >= 50 || curLen + t.length > 4000) {
+        if (cur.length) batches.push(cur);
+        cur = []; curLen = 0;
+      }
+      cur.push(n); curLen += t.length;
+    }
+    if (cur.length) batches.push(cur);
+
+    for (const batch of batches) {
+      try {
+        const res = await chrome.runtime.sendMessage({
+          action: "translateBatch",
+          texts: batch.map((n) => n.textContent),
+          targetLang,
+        });
+        if (res && res.translations) {
+          batch.forEach((n, i) => {
+            if (res.translations[i]) n.textContent = res.translations[i];
+          });
+        }
+      } catch { /* пропускаем батч */ }
+    }
+    pageTranslated = true;
+  }
+
+  function restorePage() {
+    for (const [n, text] of originalTexts) n.textContent = text;
+    originalTexts.clear();
+    pageTranslated = false;
+  }
+
+  // Слушаем команды от popup
+  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (msg.action === "translatePage") {
+      translatePage(msg.targetLang)
+        .then(() => sendResponse({ ok: true }))
+        .catch(() => sendResponse({ ok: false }));
+      return true; // async
+    }
+    if (msg.action === "restorePage") {
+      restorePage();
+      sendResponse({ ok: true });
+    }
+    if (msg.action === "getPageTranslateState") {
+      sendResponse({ pageTranslated });
     }
   });
 

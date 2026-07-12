@@ -252,6 +252,36 @@ body::-webkit-scrollbar-thumb { background: var(--surface); border-radius: 3px; 
   font-style: italic;
 }
 
+/* ─── Кнопка перевода страницы ───────────────────────────────── */
+
+.btn-page-translate {
+  width: 100%;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--hover);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+  font-family: inherit;
+  text-align: left;
+}
+
+.btn-page-translate:hover {
+  background: var(--hover);
+}
+
+.btn-page-translate.translated {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.btn-page-translate:disabled {
+  color: var(--subtext);
+  cursor: not-allowed;
+}
+
 /* ─── Footer ─────────────────────────────────────────────────── */
 
 .footer-actions {

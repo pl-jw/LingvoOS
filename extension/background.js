@@ -225,6 +225,39 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
 async function handleMessage(msg) {
   switch (msg.action) {
+    // ── Батч-перевод страницы (массив строк за один запрос) ──
+    case "translateBatch": {
+      const settings = await getSettings();
+      const targetLang = msg.targetLang || settings.targetLang;
+      const apiKey = settings.deeplApiKey;
+
+      if (!apiKey) return { translations: msg.texts };
+
+      const isFree = apiKey.endsWith(":fx");
+      const baseUrl = isFree
+        ? "https://api-free.deepl.com/v2/translate"
+        : "https://api.deepl.com/v2/translate";
+
+      const body = new URLSearchParams({ target_lang: targetLang });
+      for (const t of msg.texts) body.append("text", t);
+
+      try {
+        const resp = await fetch(baseUrl, {
+          method: "POST",
+          headers: {
+            Authorization: `DeepL-Auth-Key ${apiKey}`,
+            "Content-Type": "application/x-www-form-urlencoded",
+          },
+          body: body.toString(),
+        });
+        if (!resp.ok) return { translations: msg.texts };
+        const data = await resp.json();
+        return { translations: data.translations.map((t) => t.text) };
+      } catch {
+        return { translations: msg.texts };
+      }
+    }
+
     // ── Перевод ──
     case "translate": {
       const settings = await getSettings();
