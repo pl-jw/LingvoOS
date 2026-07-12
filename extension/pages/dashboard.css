@@ -1,0 +1,600 @@
+/* LingvoOS — Dashboard Styles
+ * Full-page UI for history, dictionary, flashcards, stats
+ * Catppuccin Mocha (dark) / Latte (light)
+ */
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+:root {
+  --bg:        #1E1E2E;
+  --bg-alt:    #181825;
+  --surface:   #313244;
+  --text:      #CDD6F4;
+  --subtext:   #585B70;
+  --accent:    #89B4FA;
+  --red:       #F38BA8;
+  --hover:     #45475A;
+  --pressed:   #585B70;
+  --green:     #A6E3A1;
+  --yellow:    #F9E2AF;
+  --peach:     #FAB387;
+  --mauve:     #CBA6F7;
+  --input-bg:  #11111B;
+  --sidebar-w: 220px;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg:        #EFF1F5;
+    --bg-alt:    #E6E9EF;
+    --surface:   #CCD0DA;
+    --text:      #4C4F69;
+    --subtext:   #6C6F85;
+    --accent:    #1E66F5;
+    --red:       #D20F39;
+    --hover:     #BCC0CC;
+    --pressed:   #ACB0BE;
+    --green:     #40A02B;
+    --yellow:    #DF8E1D;
+    --peach:     #FE640B;
+    --mauve:     #8839EF;
+    --input-bg:  #DCE0E8;
+  }
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  font-size: 14px;
+  height: 100vh;
+  overflow: hidden;
+}
+
+/* ─── Layout ─────────────────────────────────────────────────── */
+
+.app {
+  display: flex;
+  height: 100vh;
+}
+
+/* ─── Sidebar ────────────────────────────────────────────────── */
+
+.sidebar {
+  width: var(--sidebar-w);
+  background: var(--bg-alt);
+  display: flex;
+  flex-direction: column;
+  padding: 16px 12px;
+  flex-shrink: 0;
+  border-right: 1px solid var(--surface);
+}
+
+.sidebar-logo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 24px;
+  padding: 0 4px;
+}
+
+.logo-circle {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 17px;
+}
+
+.logo-text {
+  font-weight: 700;
+  font-size: 17px;
+}
+
+.sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+}
+
+.nav-btn {
+  background: transparent;
+  border: none;
+  color: var(--subtext);
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.15s;
+  font-family: inherit;
+}
+
+.nav-btn:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.nav-btn.active {
+  background: var(--surface);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.sidebar-footer {
+  padding-top: 12px;
+  border-top: 1px solid var(--surface);
+}
+
+.version {
+  color: var(--subtext);
+  font-size: 11px;
+}
+
+/* ─── Content ────────────────────────────────────────────────── */
+
+.content {
+  flex: 1;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.tab-panel {
+  display: none;
+  flex-direction: column;
+  height: 100%;
+}
+
+.tab-panel.active {
+  display: flex;
+}
+
+.tab-header {
+  padding: 20px 28px 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.tab-header h1 {
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.tab-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.search-input {
+  background: var(--input-bg);
+  border: 1px solid var(--surface);
+  border-radius: 8px;
+  padding: 7px 14px;
+  color: var(--text);
+  font-size: 13px;
+  outline: none;
+  width: 220px;
+  transition: border-color 0.2s;
+  font-family: inherit;
+}
+
+.search-input:focus { border-color: var(--accent); }
+.search-input::placeholder { color: var(--subtext); }
+
+.select-filter {
+  background: var(--input-bg);
+  border: 1px solid var(--surface);
+  border-radius: 8px;
+  padding: 7px 10px;
+  color: var(--text);
+  font-size: 13px;
+  outline: none;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.tab-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 28px 20px;
+}
+
+.tab-body::-webkit-scrollbar { width: 6px; }
+.tab-body::-webkit-scrollbar-track { background: transparent; }
+.tab-body::-webkit-scrollbar-thumb { background: var(--surface); border-radius: 3px; }
+
+/* ─── Buttons ────────────────────────────────────────────────── */
+
+.btn-primary {
+  background: var(--accent);
+  color: var(--bg);
+  border: none;
+  border-radius: 8px;
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.15s;
+  font-family: inherit;
+}
+
+.btn-primary:hover { opacity: 0.85; }
+
+.btn-danger {
+  background: transparent;
+  color: var(--red);
+  border: 1px solid var(--red);
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.15s;
+  font-family: inherit;
+}
+
+.btn-danger:hover {
+  background: var(--red);
+  color: var(--bg);
+}
+
+.btn-small {
+  background: var(--surface);
+  color: var(--text);
+  border: none;
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.15s;
+  font-family: inherit;
+}
+
+.btn-small:hover { background: var(--hover); }
+
+.empty-state {
+  color: var(--subtext);
+  text-align: center;
+  padding: 40px 20px;
+  font-size: 14px;
+  font-style: italic;
+}
+
+/* ─── History list ───────────────────────────────────────────── */
+
+.list-container {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.history-item, .dict-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  background: var(--surface);
+  border-radius: 8px;
+  transition: background 0.15s;
+}
+
+.history-item:hover, .dict-item:hover {
+  background: var(--hover);
+}
+
+.hi-original {
+  color: var(--subtext);
+  font-size: 13px;
+  min-width: 140px;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hi-arrow {
+  color: var(--subtext);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.hi-translated {
+  color: var(--text);
+  font-size: 13px;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hi-lang {
+  color: var(--subtext);
+  font-size: 11px;
+  flex-shrink: 0;
+  background: var(--bg);
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.hi-actions {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.hi-btn {
+  background: transparent;
+  border: none;
+  color: var(--subtext);
+  cursor: pointer;
+  font-size: 14px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  transition: color 0.15s;
+}
+
+.hi-btn:hover { color: var(--accent); }
+.hi-btn-fav.active { color: var(--yellow); }
+.hi-btn-del:hover { color: var(--red); }
+
+/* ─── Dictionary list ────────────────────────────────────────── */
+
+.di-word {
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 14px;
+  min-width: 120px;
+}
+
+.di-translation {
+  color: var(--text);
+  font-size: 13px;
+  flex: 1;
+}
+
+.di-level {
+  display: flex;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.di-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+.di-dot.filled { background: var(--green); }
+.di-dot.filled.low { background: var(--red); }
+.di-dot.filled.mid { background: var(--yellow); }
+.di-dot.filled.high { background: var(--green); }
+
+/* ─── Flashcards ─────────────────────────────────────────────── */
+
+.fc-area {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  padding: 20px 0;
+}
+
+.fc-progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  max-width: 500px;
+}
+
+.fc-progress-bar {
+  flex: 1;
+  height: 6px;
+  background: var(--surface);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.fc-bar-fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 3px;
+  transition: width 0.3s ease;
+  width: 0%;
+}
+
+#fc-counter {
+  color: var(--subtext);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.fc-card {
+  width: 100%;
+  max-width: 500px;
+  min-height: 200px;
+  background: var(--surface);
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 30px;
+  cursor: pointer;
+  transition: transform 0.2s;
+  user-select: none;
+}
+
+.fc-card:hover {
+  transform: scale(1.02);
+}
+
+.fc-card-front {
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--text);
+  text-align: center;
+}
+
+.fc-card-back {
+  font-size: 22px;
+  color: var(--accent);
+  text-align: center;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--hover);
+  width: 100%;
+}
+
+.fc-actions {
+  display: flex;
+  gap: 12px;
+}
+
+.btn-fc {
+  padding: 10px 24px;
+  border: none;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s;
+  font-family: inherit;
+}
+
+.btn-fc-wrong {
+  background: var(--red);
+  color: #fff;
+}
+
+.btn-fc-show {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.btn-fc-correct {
+  background: var(--green);
+  color: var(--bg);
+}
+
+.btn-fc:hover { opacity: 0.85; transform: scale(1.03); }
+
+.fc-done {
+  text-align: center;
+  padding: 40px;
+}
+
+.fc-done-icon { font-size: 48px; margin-bottom: 16px; }
+
+.fc-done-text {
+  font-size: 20px;
+  font-weight: 700;
+  margin-bottom: 12px;
+}
+
+.fc-done-stats {
+  color: var(--subtext);
+  margin-bottom: 20px;
+}
+
+/* ─── Stats ──────────────────────────────────────────────────── */
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.stat-card {
+  background: var(--surface);
+  border-radius: 12px;
+  padding: 20px;
+  text-align: center;
+}
+
+.stat-value {
+  font-size: 36px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.stat-label {
+  color: var(--subtext);
+  font-size: 13px;
+  margin-top: 4px;
+}
+
+.stats-section {
+  margin-bottom: 24px;
+}
+
+.stats-section h2 {
+  font-size: 16px;
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+
+.stats-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stat-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.stat-bar-label {
+  width: 80px;
+  color: var(--subtext);
+  font-size: 13px;
+  text-align: right;
+}
+
+.stat-bar-track {
+  flex: 1;
+  height: 22px;
+  background: var(--surface);
+  border-radius: 6px;
+  overflow: hidden;
+  position: relative;
+}
+
+.stat-bar-fill {
+  height: 100%;
+  border-radius: 6px;
+  transition: width 0.5s ease;
+  display: flex;
+  align-items: center;
+  padding-left: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--bg);
+  min-width: fit-content;
+}
+
+.stat-bar-fill.color-accent { background: var(--accent); }
+.stat-bar-fill.color-green  { background: var(--green); }
+.stat-bar-fill.color-yellow { background: var(--yellow); }
+.stat-bar-fill.color-peach  { background: var(--peach); }
+.stat-bar-fill.color-mauve  { background: var(--mauve); }
+.stat-bar-fill.color-red    { background: var(--red); }
+
+.stat-bar-count {
+  color: var(--subtext);
+  font-size: 12px;
+  width: 50px;
+}

@@ -1,0 +1,533 @@
+/**
+ * LingvoOS — Content Script
+ *
+ * Инжектируется на каждую страницу. Ответственность:
+ * 1. Слушает mouseup → если есть выделенный текст, показывает иконку-триггер
+ * 2. По клику на триггер (или по сообщению от background) — показывает popup
+ * 3. Popup отображается через Shadow DOM (изоляция стилей от страницы)
+ * 4. TTS через Web Speech API
+ * 5. Перетаскивание popup'а
+ */
+
+(function () {
+  "use strict";
+
+  // Защита от повторной инъекции
+  if (window.__lingvoosInjected) return;
+  window.__lingvoosInjected = true;
+
+  // ─── Константы ──────────────────────────────────────────────────
+
+  const LOADING_WORDS = {
+    RU: "переводим",
+    DE: "übersetze",
+    FR: "traduction",
+    ES: "traduciendo",
+    "EN-GB": "translating",
+    HE: "מתרגם",
+  };
+
+  // ─── Shadow DOM host ────────────────────────────────────────────
+
+  let hostEl = null;
+  let shadow = null;
+  let triggerEl = null;
+  let popupEl = null;
+  let currentTheme = "dark";
+  let isPopupVisible = false;
+  let isDragging = false;
+  let dragOffset = { x: 0, y: 0 };
+  let closeTimer = null;
+
+  function ensureHost() {
+    if (hostEl) return;
+
+    hostEl = document.createElement("lingvoos-host");
+    hostEl.style.cssText =
+      "position:fixed;top:0;left:0;width:0;height:0;z-index:2147483647;pointer-events:none;";
+    document.documentElement.appendChild(hostEl);
+
+    shadow = hostEl.attachShadow({ mode: "closed" });
+
+    // Подключаем стили
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = chrome.runtime.getURL("styles/content.css");
+    shadow.appendChild(link);
+
+    // Тема
+    applyTheme(currentTheme);
+  }
+
+  function applyTheme(theme) {
+    let resolved = theme;
+    if (theme === "auto") {
+      resolved = window.matchMedia("(prefers-color-scheme: dark)").matches
+        ? "dark"
+        : "light";
+    }
+    currentTheme = theme;
+    if (hostEl) {
+      hostEl.classList.remove("theme-dark", "theme-light");
+      hostEl.classList.add(`theme-${resolved}`);
+    }
+  }
+
+  // Загружаем тему из настроек
+  chrome.runtime.sendMessage({ action: "getSettings" }).then((settings) => {
+    if (settings && settings.theme) {
+      applyTheme(settings.theme);
+    }
+  }).catch(() => {});
+
+  // Слушаем изменения настроек
+  chrome.storage.onChanged.addListener((changes) => {
+    if (changes.settings && changes.settings.newValue) {
+      const newTheme = changes.settings.newValue.theme;
+      if (newTheme && newTheme !== currentTheme) {
+        applyTheme(newTheme);
+      }
+    }
+  });
+
+  // ─── Триггер (иконка рядом с выделением) ────────────────────────
+
+  function showTrigger(x, y) {
+    ensureHost();
+
+    if (!triggerEl) {
+      triggerEl = document.createElement("button");
+      triggerEl.className = "lingvoos-trigger";
+      triggerEl.textContent = "L";
+      triggerEl.style.pointerEvents = "auto";
+      triggerEl.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const selectedText = window.getSelection()?.toString().trim();
+        if (selectedText) {
+          translateAndShow(selectedText, x, y);
+        }
+        hideTrigger();
+      });
+      shadow.appendChild(triggerEl);
+    }
+
+    // Позиционирование
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    let posX = x + 8;
+    let posY = y - 36;
+    if (posX + 32 > vw) posX = x - 36;
+    if (posY < 4) posY = y + 12;
+
+    triggerEl.style.left = `${posX}px`;
+    triggerEl.style.top = `${posY}px`;
+
+    // Анимация появления
+    requestAnimationFrame(() => {
+      triggerEl.classList.add("visible");
+    });
+  }
+
+  function hideTrigger() {
+    if (triggerEl) {
+      triggerEl.classList.remove("visible");
+    }
+  }
+
+  // ─── Popup ──────────────────────────────────────────────────────
+
+  function createPopup() {
+    ensureHost();
+
+    if (popupEl) {
+      popupEl.remove();
+    }
+
+    popupEl = document.createElement("div");
+    popupEl.className = "lingvoos-popup";
+    popupEl.style.pointerEvents = "auto";
+
+    popupEl.innerHTML = `
+      <div class="popup-top popup-drag-handle">
+        <span class="popup-original">—</span>
+        <button class="popup-btn-icon popup-btn-dict" title="В словарь">📖</button>
+        <button class="popup-btn-icon popup-btn-close" title="Закрыть">×</button>
+      </div>
+      <div class="popup-separator"></div>
+      <div class="popup-translation">—</div>
+      <div class="popup-separator"></div>
+      <div class="popup-bottom">
+        <span class="popup-ipa" style="display:none"></span>
+        <button class="popup-btn popup-btn-src" style="display:none">▶ EN</button>
+        <button class="popup-btn popup-btn-tgt" style="display:none">▶ RU</button>
+        <button class="popup-btn popup-btn-copy" style="display:none">⎘ Копировать</button>
+      </div>
+    `;
+
+    // Закрытие
+    popupEl.querySelector(".popup-btn-close").addEventListener("click", () => {
+      hidePopup();
+    });
+
+    // Копирование
+    popupEl.querySelector(".popup-btn-copy").addEventListener("click", () => {
+      const btn = popupEl.querySelector(".popup-btn-copy");
+      const text = popupEl.querySelector(".popup-translation").textContent;
+      navigator.clipboard.writeText(text).then(() => {
+        btn.textContent = "✓ Скопировано";
+        btn.disabled = true;
+        setTimeout(() => {
+          btn.textContent = "⎘ Копировать";
+          btn.disabled = false;
+        }, 1500);
+      });
+    });
+
+    // TTS src
+    popupEl.querySelector(".popup-btn-src").addEventListener("click", function () {
+      const text = this.dataset.text;
+      const lang = this.dataset.lang;
+      if (text) speakText(text, lang, this);
+    });
+
+    // TTS tgt
+    popupEl.querySelector(".popup-btn-tgt").addEventListener("click", function () {
+      const text = this.dataset.text;
+      const lang = this.dataset.lang;
+      if (text) speakText(text, lang, this);
+    });
+
+    // В словарь
+    popupEl.querySelector(".popup-btn-dict").addEventListener("click", function () {
+      handleDictClick(this);
+    });
+
+    // Drag
+    setupDrag(popupEl);
+
+    shadow.appendChild(popupEl);
+    return popupEl;
+  }
+
+  function showPopup(x, y) {
+    if (!popupEl) createPopup();
+
+    // Позиционирование
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const pw = 400; // approximate width
+    const ph = 180; // approximate height
+
+    let posX = x;
+    let posY = y - ph - 12;
+
+    // Не выходим за viewport
+    if (posX + pw > vw) posX = vw - pw - 16;
+    if (posX < 8) posX = 8;
+    if (posY < 8) posY = y + 24;
+    if (posY + ph > vh) posY = vh - ph - 8;
+
+    popupEl.style.left = `${posX}px`;
+    popupEl.style.top = `${posY}px`;
+
+    requestAnimationFrame(() => {
+      popupEl.classList.add("visible");
+    });
+    isPopupVisible = true;
+  }
+
+  function hidePopup() {
+    if (popupEl) {
+      popupEl.classList.remove("visible");
+      speechSynthesis.cancel();
+    }
+    isPopupVisible = false;
+    if (closeTimer) {
+      clearTimeout(closeTimer);
+      closeTimer = null;
+    }
+  }
+
+  // ─── Перевод и отображение ─────────────────────────────────────
+
+  let currentGen = 0;
+
+  async function translateAndShow(text, x, y) {
+    currentGen++;
+    const gen = currentGen;
+
+    // Получаем настройки
+    let settings;
+    try {
+      settings = await chrome.runtime.sendMessage({ action: "getSettings" });
+    } catch {
+      settings = { targetLang: "RU" };
+    }
+
+    const popup = createPopup();
+
+    // Показываем загрузку
+    const loadingWord =
+      LOADING_WORDS[settings.targetLang] || "translating";
+    const preview = text.length > 120 ? text.slice(0, 117) + "…" : text;
+
+    popup.querySelector(".popup-original").textContent = preview;
+    popup.querySelector(".popup-translation").innerHTML = `<span class="popup-loading">${loadingWord}<span class="loading-dots"></span></span>`;
+    popup.querySelector(".popup-ipa").style.display = "none";
+    popup.querySelector(".popup-btn-src").style.display = "none";
+    popup.querySelector(".popup-btn-tgt").style.display = "none";
+    popup.querySelector(".popup-btn-copy").style.display = "none";
+    popup.querySelector(".popup-btn-dict").classList.remove("in-dict");
+    popup.querySelector(".popup-btn-dict").title = "В словарь";
+
+    // Сохраняем текст и язык для dict
+    popup.dataset.originalText = text;
+    popup.dataset.targetLang = settings.targetLang;
+
+    showPopup(x, y);
+
+    // Запрос перевода
+    try {
+      const result = await chrome.runtime.sendMessage({
+        action: "translate",
+        text,
+        targetLang: settings.targetLang,
+      });
+
+      if (gen !== currentGen) return; // устаревший запрос
+
+      // Показываем перевод
+      popup.querySelector(".popup-translation").textContent =
+        result.translatedText;
+
+      if (!result.isError) {
+        // Кнопка копирования
+        popup.querySelector(".popup-btn-copy").style.display = "";
+
+        // IPA
+        if (result.ipa) {
+          popup.querySelector(".popup-ipa").textContent = result.ipa;
+          popup.querySelector(".popup-ipa").style.display = "";
+        }
+
+        // TTS кнопки
+        const srcLang = result.sourceLang || "EN";
+        const btnSrc = popup.querySelector(".popup-btn-src");
+        btnSrc.textContent = `▶ ${srcLang.split("-")[0]}`;
+        btnSrc.dataset.text = text;
+        btnSrc.dataset.lang = langToTTS(srcLang);
+        btnSrc.style.display = "";
+
+        const btnTgt = popup.querySelector(".popup-btn-tgt");
+        btnTgt.textContent = `▶ ${settings.targetLang}`;
+        btnTgt.dataset.text = result.translatedText;
+        btnTgt.dataset.lang = langToTTS(settings.targetLang);
+        btnTgt.style.display = "";
+
+        // Сохраняем данные для словаря
+        popup.dataset.translatedText = result.translatedText;
+        popup.dataset.sourceLang = result.sourceLang;
+
+        // Проверяем, есть ли слово в словаре
+        try {
+          const dictResult = await chrome.runtime.sendMessage({
+            action: "dictContains",
+            word: text,
+            targetLang: settings.targetLang,
+          });
+          if (dictResult.contains) {
+            popup.querySelector(".popup-btn-dict").classList.add("in-dict");
+            popup.querySelector(".popup-btn-dict").title = "Уже в словаре";
+          }
+        } catch { /* ignore */ }
+
+        // Автозакрытие
+        if (settings.popupCloseTimeout > 0) {
+          closeTimer = setTimeout(() => hidePopup(), settings.popupCloseTimeout * 1000);
+        }
+      }
+    } catch (err) {
+      if (gen !== currentGen) return;
+      popup.querySelector(".popup-translation").textContent =
+        `[ошибка: ${err.message}]`;
+    }
+  }
+
+  // ─── Словарь ───────────────────────────────────────────────────
+
+  async function handleDictClick(btn) {
+    if (!popupEl) return;
+
+    const word = popupEl.dataset.originalText;
+    const translation = popupEl.dataset.translatedText;
+    const targetLang = popupEl.dataset.targetLang;
+    const sourceLang = popupEl.dataset.sourceLang;
+
+    if (!word || !translation) return;
+
+    if (btn.classList.contains("in-dict")) {
+      // Удалить из словаря
+      try {
+        await chrome.runtime.sendMessage({
+          action: "removeFromDict",
+          word,
+          targetLang,
+        });
+        btn.classList.remove("in-dict");
+        btn.title = "В словарь";
+      } catch { /* ignore */ }
+    } else {
+      // Добавить в словарь
+      try {
+        await chrome.runtime.sendMessage({
+          action: "addToDict",
+          entry: { word, translation, sourceLang, targetLang },
+        });
+        btn.classList.add("in-dict");
+        btn.title = "Уже в словаре";
+      } catch { /* ignore */ }
+    }
+  }
+
+  // ─── TTS (Web Speech API) ─────────────────────────────────────
+
+  const LANG_TTS_MAP = {
+    EN: "en-US", "EN-GB": "en-GB", "EN-US": "en-US",
+    RU: "ru-RU",
+    DE: "de-DE",
+    FR: "fr-FR",
+    ES: "es-ES",
+    HE: "he-IL",
+    IT: "it-IT",
+    PT: "pt-PT",
+    NL: "nl-NL",
+    PL: "pl-PL",
+    UK: "uk-UA",
+    TR: "tr-TR",
+    JA: "ja-JP",
+    ZH: "zh-CN",
+    KO: "ko-KR",
+    AR: "ar-SA",
+  };
+
+  function langToTTS(code) {
+    return LANG_TTS_MAP[code.toUpperCase()] || LANG_TTS_MAP[code.split("-")[0].toUpperCase()] || "en-US";
+  }
+
+  function speakText(text, lang, btn) {
+    speechSynthesis.cancel();
+
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = lang || "en-US";
+    utterance.rate = 0.95;
+
+    // Подбираем голос
+    const voices = speechSynthesis.getVoices();
+    const match = voices.find((v) => v.lang.startsWith(lang.split("-")[0]));
+    if (match) utterance.voice = match;
+
+    const origText = btn.textContent;
+    btn.textContent = origText.replace("▶", "⏸");
+    btn.disabled = false;
+
+    utterance.onend = () => {
+      btn.textContent = origText;
+    };
+    utterance.onerror = () => {
+      btn.textContent = origText;
+    };
+
+    speechSynthesis.speak(utterance);
+  }
+
+  // ─── Drag ─────────────────────────────────────────────────────
+
+  function setupDrag(popup) {
+    const handle = popup.querySelector(".popup-drag-handle");
+
+    handle.addEventListener("mousedown", (e) => {
+      // Не тащим, если кликнули по кнопке
+      if (e.target.closest("button")) return;
+
+      isDragging = true;
+      const rect = popup.getBoundingClientRect();
+      dragOffset.x = e.clientX - rect.left;
+      dragOffset.y = e.clientY - rect.top;
+      e.preventDefault();
+    });
+
+    // Слушаем на document через capturing, чтобы drag работал за пределами shadow
+    document.addEventListener("mousemove", (e) => {
+      if (!isDragging || !popupEl) return;
+      popupEl.style.left = `${e.clientX - dragOffset.x}px`;
+      popupEl.style.top = `${e.clientY - dragOffset.y}px`;
+    }, true);
+
+    document.addEventListener("mouseup", () => {
+      isDragging = false;
+    }, true);
+  }
+
+  // ─── Обнаружение выделения ────────────────────────────────────
+
+  let selectionTimeout = null;
+
+  document.addEventListener("mouseup", (e) => {
+    // Клик внутри нашего popup — игнорируем
+    if (e.target.closest?.("lingvoos-host")) return;
+    if (hostEl && hostEl.contains(e.target)) return;
+
+    // Задержка, чтобы selection стабилизировался
+    if (selectionTimeout) clearTimeout(selectionTimeout);
+    selectionTimeout = setTimeout(() => {
+      const sel = window.getSelection();
+      const text = sel?.toString().trim();
+
+      if (text && text.length >= 2) {
+        showTrigger(e.clientX, e.clientY);
+      } else {
+        hideTrigger();
+        // Если кликнули вне popup и нет выделения — закрываем popup
+        if (isPopupVisible && !isDragging) {
+          hidePopup();
+        }
+      }
+    }, 150);
+  });
+
+  // Закрытие при скроллинге
+  document.addEventListener("scroll", () => {
+    hideTrigger();
+  }, { passive: true });
+
+  // Escape закрывает popup
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      hideTrigger();
+      hidePopup();
+    }
+  });
+
+  // ─── Сообщения от background (контекстное меню) ───────────────
+
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (msg.action === "translateSelection") {
+      const sel = window.getSelection();
+      const text = msg.text || sel?.toString().trim();
+      if (text) {
+        // Позиция — центр viewport, если нет выделения
+        let x = window.innerWidth / 2 - 200;
+        let y = window.innerHeight / 2 - 100;
+
+        if (sel && sel.rangeCount > 0) {
+          const rect = sel.getRangeAt(0).getBoundingClientRect();
+          x = rect.left;
+          y = rect.top;
+        }
+
+        translateAndShow(text, x, y);
+      }
+    }
+  });
+})();

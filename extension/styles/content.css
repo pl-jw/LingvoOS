@@ -1,0 +1,253 @@
+/* LingvoOS — Content Popup Styles (Shadow DOM)
+ *
+ * Catppuccin Mocha (dark) и Latte (light) — те же цвета, что в десктопе.
+ * CSS-переменные позволяют переключать тему одним классом на host-элементе.
+ */
+
+:host {
+  all: initial;
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* ─── Темы ───────────────────────────────────────────────────────── */
+
+:host(.theme-dark) {
+  --bg:       #1E1E2E;
+  --surface:  #313244;
+  --text:     #CDD6F4;
+  --subtext:  #585B70;
+  --accent:   #89B4FA;
+  --red:      #F38BA8;
+  --hover:    #45475A;
+  --pressed:  #585B70;
+  --green:    #A6E3A1;
+  --yellow:   #F9E2AF;
+  --overlay:  rgba(30, 30, 46, 0.95);
+}
+
+:host(.theme-light) {
+  --bg:       #EFF1F5;
+  --surface:  #CCD0DA;
+  --text:     #4C4F69;
+  --subtext:  #6C6F85;
+  --accent:   #1E66F5;
+  --red:      #D20F39;
+  --hover:    #BCC0CC;
+  --pressed:  #ACB0BE;
+  --green:    #40A02B;
+  --yellow:   #DF8E1D;
+  --overlay:  rgba(239, 241, 245, 0.95);
+}
+
+/* ─── Иконка-триггер ─────────────────────────────────────────────── */
+
+.lingvoos-trigger {
+  position: fixed;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--bg);
+  border: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 700;
+  z-index: 2147483646;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+  transition: transform 0.15s ease, opacity 0.15s ease;
+  opacity: 0;
+  transform: scale(0.7);
+  font-family: 'Segoe UI', system-ui, sans-serif;
+}
+
+.lingvoos-trigger.visible {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.lingvoos-trigger:hover {
+  transform: scale(1.1);
+}
+
+/* ─── Popup ──────────────────────────────────────────────────────── */
+
+.lingvoos-popup {
+  position: fixed;
+  z-index: 2147483647;
+  min-width: 340px;
+  max-width: 480px;
+  background: var(--bg);
+  border-radius: 12px;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.35), 0 2px 8px rgba(0,0,0,0.2);
+  padding: 14px 16px;
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  cursor: default;
+  overflow: hidden;
+}
+
+.lingvoos-popup.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* ─── Top row (original + close) ─────────────────────────────────── */
+
+.popup-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.popup-original {
+  flex: 1;
+  color: var(--text);
+  font-size: 13px;
+  word-break: break-word;
+  user-select: text;
+}
+
+.popup-btn-icon {
+  background: transparent;
+  border: none;
+  color: var(--subtext);
+  font-size: 16px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  transition: color 0.15s;
+  flex-shrink: 0;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+}
+
+.popup-btn-icon:hover {
+  color: var(--accent);
+}
+
+.popup-btn-close:hover {
+  color: var(--red) !important;
+}
+
+/* ─── Separator ──────────────────────────────────────────────────── */
+
+.popup-separator {
+  height: 1px;
+  background: var(--surface);
+  margin: 6px 0;
+  border: none;
+}
+
+/* ─── Translation area ───────────────────────────────────────────── */
+
+.popup-translation {
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+  word-break: break-word;
+  max-height: 200px;
+  overflow-y: auto;
+  padding-right: 4px;
+  user-select: text;
+}
+
+.popup-translation::-webkit-scrollbar {
+  width: 5px;
+}
+.popup-translation::-webkit-scrollbar-track {
+  background: transparent;
+}
+.popup-translation::-webkit-scrollbar-thumb {
+  background: var(--surface);
+  border-radius: 3px;
+}
+
+/* ─── Loading animation ─────────────────────────────────────────── */
+
+.popup-loading {
+  color: var(--subtext);
+  font-style: italic;
+  font-weight: 400;
+}
+
+@keyframes dots {
+  0%, 20% { content: ''; }
+  40% { content: '·'; }
+  60% { content: '··'; }
+  80%, 100% { content: '···'; }
+}
+
+.loading-dots::after {
+  content: '';
+  animation: dots 1.4s infinite steps(1);
+}
+
+/* ─── Bottom row (IPA + buttons) ─────────────────────────────────── */
+
+.popup-bottom {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+
+.popup-ipa {
+  color: var(--accent);
+  font-size: 11px;
+  font-style: italic;
+  flex: 1;
+  min-width: 60px;
+}
+
+.popup-btn {
+  background: var(--surface);
+  color: var(--text);
+  border: none;
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.15s;
+  white-space: nowrap;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+}
+
+.popup-btn:hover {
+  background: var(--hover);
+}
+
+.popup-btn:active {
+  background: var(--pressed);
+}
+
+.popup-btn:disabled {
+  color: var(--subtext);
+  cursor: not-allowed;
+}
+
+.popup-btn-dict {
+  font-size: 14px;
+  padding: 3px 8px;
+}
+
+.popup-btn-dict.in-dict {
+  color: var(--green);
+}
+
+/* ─── Drag handle ────────────────────────────────────────────────── */
+
+.popup-drag-handle {
+  cursor: move;
+}

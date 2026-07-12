@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LingvoOS — Панель управления</title>
+  <link rel="stylesheet" href="dashboard.css">
+</head>
+<body>
+  <div class="app">
+    <!-- Sidebar -->
+    <nav class="sidebar">
+      <div class="sidebar-logo">
+        <span class="logo-circle">L</span>
+        <span class="logo-text">LingvoOS</span>
+      </div>
+      <div class="sidebar-nav">
+        <button class="nav-btn active" data-tab="history">📜 История</button>
+        <button class="nav-btn" data-tab="dictionary">📖 Словарь</button>
+        <button class="nav-btn" data-tab="flashcards">🎴 Карточки</button>
+        <button class="nav-btn" data-tab="stats">📊 Статистика</button>
+      </div>
+      <div class="sidebar-footer">
+        <span class="version">v1.0.0</span>
+      </div>
+    </nav>
+
+    <!-- Content area -->
+    <main class="content">
+      <!-- ═══════ History Tab ═══════ -->
+      <section class="tab-panel active" id="tab-history">
+        <div class="tab-header">
+          <h1>История переводов</h1>
+          <div class="tab-actions">
+            <input type="text" id="history-search" placeholder="Поиск…" class="search-input">
+            <button id="history-clear" class="btn-danger">🗑 Очистить</button>
+          </div>
+        </div>
+        <div class="tab-body">
+          <div id="history-list" class="list-container">
+            <div class="empty-state">История пуста</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ═══════ Dictionary Tab ═══════ -->
+      <section class="tab-panel" id="tab-dictionary">
+        <div class="tab-header">
+          <h1>Словарь</h1>
+          <div class="tab-actions">
+            <input type="text" id="dict-search" placeholder="Поиск…" class="search-input">
+            <select id="dict-lang-filter" class="select-filter">
+              <option value="">Все языки</option>
+            </select>
+          </div>
+        </div>
+        <div class="tab-body">
+          <div id="dict-list" class="list-container">
+            <div class="empty-state">Словарь пуст</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ═══════ Flashcards Tab ═══════ -->
+      <section class="tab-panel" id="tab-flashcards">
+        <div class="tab-header">
+          <h1>Флеш-карточки</h1>
+          <div class="tab-actions">
+            <select id="fc-lang-filter" class="select-filter">
+              <option value="">Все языки</option>
+            </select>
+            <button id="fc-start" class="btn-primary">▶ Начать</button>
+          </div>
+        </div>
+        <div class="tab-body">
+          <!-- Card display -->
+          <div id="fc-area" class="fc-area" style="display:none">
+            <div class="fc-progress">
+              <span id="fc-counter">0 / 0</span>
+              <div class="fc-progress-bar"><div id="fc-bar" class="fc-bar-fill"></div></div>
+            </div>
+            <div class="fc-card" id="fc-card">
+              <div class="fc-card-front" id="fc-front">слово</div>
+              <div class="fc-card-back" id="fc-back" style="display:none">перевод</div>
+            </div>
+            <div class="fc-actions" id="fc-actions" style="display:none">
+              <button id="fc-wrong" class="btn-fc btn-fc-wrong">✗ Не знаю</button>
+              <button id="fc-show" class="btn-fc btn-fc-show">Показать</button>
+              <button id="fc-correct" class="btn-fc btn-fc-correct">✓ Знаю</button>
+            </div>
+          </div>
+          <div id="fc-empty" class="empty-state">
+            Добавьте слова в словарь, чтобы начать тренировку
+          </div>
+          <div id="fc-done" class="fc-done" style="display:none">
+            <div class="fc-done-icon">🎉</div>
+            <div class="fc-done-text">Отлично! Все карточки пройдены!</div>
+            <div id="fc-done-stats" class="fc-done-stats"></div>
+            <button id="fc-restart" class="btn-primary">Ещё раз</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ═══════ Stats Tab ═══════ -->
+      <section class="tab-panel" id="tab-stats">
+        <div class="tab-header">
+          <h1>Статистика</h1>
+        </div>
+        <div class="tab-body">
+          <div class="stats-grid">
+            <div class="stat-card">
+              <div class="stat-value" id="stat-total">0</div>
+              <div class="stat-label">Всего переводов</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-value" id="stat-dict-count">0</div>
+              <div class="stat-label">Слов в словаре</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-value" id="stat-mastered">0</div>
+              <div class="stat-label">Изучено (уровень 5)</div>
+            </div>
+          </div>
+          <div class="stats-section">
+            <h2>Топ языков</h2>
+            <div id="stats-langs" class="stats-bars"></div>
+          </div>
+          <div class="stats-section">
+            <h2>Прогресс изучения</h2>
+            <div id="stats-progress" class="stats-bars"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="dashboard.js"></script>
+</body>
+</html>

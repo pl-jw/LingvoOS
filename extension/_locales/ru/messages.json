@@ -1,0 +1,10 @@
+{
+  "appName": {
+    "message": "LingvoOS",
+    "description": "Extension name"
+  },
+  "appDescription": {
+    "message": "AI-помощник для перевода и изучения языков. Выделите текст → мгновенный перевод с IPA и озвучкой.",
+    "description": "Extension description"
+  }
+}

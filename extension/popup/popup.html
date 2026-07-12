@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LingvoOS</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="popup-root">
+    <!-- Header -->
+    <div class="header">
+      <span class="logo">L</span>
+      <span class="title">LingvoOS</span>
+    </div>
+
+    <!-- Quick translate -->
+    <div class="translate-section">
+      <div class="input-row">
+        <input type="text" id="input-text" placeholder="Введите текст для перевода…" autocomplete="off">
+        <button id="btn-translate" title="Перевести">→</button>
+      </div>
+      <div id="translate-result" class="result-area" style="display:none">
+        <div class="result-original" id="result-original"></div>
+        <div class="result-translated" id="result-translated"></div>
+        <div class="result-actions">
+          <button id="btn-copy-result" class="btn-small" title="Копировать">⎘</button>
+          <button id="btn-tts-result" class="btn-small" title="Озвучить">▶</button>
+          <button id="btn-dict-result" class="btn-small" title="В словарь">📖</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Recent history -->
+    <div class="section-title">Недавние переводы</div>
+    <div id="recent-history" class="recent-list">
+      <div class="empty-state">Пока пусто</div>
+    </div>
+
+    <!-- Footer actions -->
+    <div class="footer-actions">
+      <button id="btn-dashboard" class="btn-footer">📊 Панель</button>
+      <button id="btn-settings" class="btn-footer btn-footer-settings">⚙ Настройки</button>
+    </div>
+
+    <!-- Settings panel (hidden by default) -->
+    <div id="settings-panel" class="settings-panel" style="display:none">
+      <div class="settings-header">
+        <span>Настройки</span>
+        <button id="btn-settings-close" class="popup-btn-icon">×</button>
+      </div>
+
+      <label class="setting-label">
+        API ключ DeepL
+        <input type="password" id="setting-api-key" placeholder="xxxxx:fx">
+      </label>
+
+      <label class="setting-label">
+        Язык перевода
+        <select id="setting-lang"></select>
+      </label>
+
+      <label class="setting-label">
+        Тема
+        <select id="setting-theme">
+          <option value="dark">Тёмная</option>
+          <option value="light">Светлая</option>
+          <option value="auto">Авто (как в системе)</option>
+        </select>
+      </label>
+
+      <label class="setting-label checkbox-label">
+        <input type="checkbox" id="setting-tts">
+        TTS озвучка
+      </label>
+
+      <label class="setting-label">
+        Автозакрытие popup (сек, 0 = выкл)
+        <input type="number" id="setting-timeout" min="0" max="60" value="0">
+      </label>
+
+      <button id="btn-save-settings" class="btn-primary">Сохранить</button>
+    </div>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
