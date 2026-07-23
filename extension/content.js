@@ -627,4 +627,240 @@
       }
     }
   });
+
+  // ─── Закадровый перевод видео ─────────────────────────────────
+
+  let voiceoverInjected = false;
+  let voiceoverBtn = null;
+  let trackedVideos = new WeakSet();
+
+  // Scripts are now injected via manifest.json
+
+  /**
+   * Показывает кнопку «🎙 Перевод» рядом с видеоплеером.
+   */
+  function showVoiceoverButton(video) {
+    if (trackedVideos.has(video)) return;
+    trackedVideos.add(video);
+
+    ensureHost();
+
+    const btn = document.createElement("button");
+    btn.className = "lingvoos-voiceover-btn";
+    btn.innerHTML = "🎙 <span>Перевод</span>";
+    btn.style.pointerEvents = "auto";
+
+    let isActive = false;
+
+    btn.addEventListener("click", async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+
+      // Modules are injected via manifest, no need to wait
+
+      const api = window.__lingvoosVoiceoverAPI;
+      const overlayAPI = window.__lingvoosOverlayAPI;
+
+      if (!api) {
+        console.warn("[LingvoOS] Voiceover API not ready");
+        return;
+      }
+
+      if (isActive) {
+        api.stop();
+        if (overlayAPI) overlayAPI.remove();
+        btn.innerHTML = "🎙 <span>Перевод</span>";
+        btn.classList.remove("active");
+        isActive = false;
+      } else {
+        if (overlayAPI) overlayAPI.create(video);
+        api.start(video);
+        btn.innerHTML = "⏹ <span>Стоп</span>";
+        btn.classList.add("active");
+        isActive = true;
+      }
+    });
+
+    shadow.appendChild(btn);
+    voiceoverBtn = btn;
+
+    // Позиционирование: привязка к видео
+    function positionBtn() {
+      const rect = video.getBoundingClientRect();
+      if (rect.width < 200 || rect.height < 100) {
+        btn.style.display = "none";
+        return;
+      }
+      btn.style.display = "";
+      btn.style.left = `${rect.left + 12}px`;
+      btn.style.top = `${rect.top + 12}px`;
+    }
+
+    positionBtn();
+
+    // Обновляем позицию при скроллинге/ресайзе
+    const observer = new ResizeObserver(positionBtn);
+    observer.observe(video);
+    document.addEventListener("scroll", positionBtn, { passive: true });
+    window.addEventListener("resize", positionBtn, { passive: true });
+
+    // Слушаем событие остановки озвучки
+    window.addEventListener("voiceover-status", (ev) => {
+      if (ev.detail.status === "stopped") {
+        btn.innerHTML = "🎙 <span>Перевод</span>";
+        btn.classList.remove("active");
+        isActive = false;
+      }
+    });
+  }
+
+  /**
+   * Сканирует страницу на наличие видеоплееров.
+   */
+  function scanForVideos() {
+    const videos = document.querySelectorAll("video");
+    for (const video of videos) {
+      // Только достаточно большие видео (не иконки/превью)
+      if (video.videoWidth > 0 && video.videoWidth < 200) continue;
+      const rect = video.getBoundingClientRect();
+      if (rect.width >= 300 && rect.height >= 150) {
+        showVoiceoverButton(video);
+      }
+    }
+  }
+
+  // Сканируем при загрузке
+  scanForVideos();
+
+  // Наблюдаем за появлением новых видео
+  const videoObserver = new MutationObserver(() => {
+    scanForVideos();
+  });
+  videoObserver.observe(document.body || document.documentElement, {
+    childList: true,
+    subtree: true,
+  });
+
+  // Повторное сканирование через 2 секунды (для SPA)
+  setTimeout(scanForVideos, 2000);
+  setTimeout(scanForVideos, 5000);
+
+  // ─── Живые субтитры (Teams / Zoom / Meet) ────────────────────
+
+  const MEETING_PLATFORMS = {
+    teams: {
+      detect: () =>
+        location.hostname.includes("teams.microsoft.com") ||
+        location.hostname.includes("teams.live.com"),
+      name: "Microsoft Teams",
+      icon: "📞",
+    },
+    zoom: {
+      detect: () =>
+        location.hostname.includes("zoom.us") ||
+        location.hostname.includes("zoomgov.com"),
+      name: "Zoom",
+      icon: "📹",
+    },
+    meet: {
+      detect: () => location.hostname.includes("meet.google.com"),
+      name: "Google Meet",
+      icon: "🎥",
+    },
+  };
+
+  let liveCaptionsInjected = false;
+  let liveCaptionsBtn = null;
+  let meetingDetected = false;
+
+  function detectMeetingPlatform() {
+    for (const [id, p] of Object.entries(MEETING_PLATFORMS)) {
+      if (p.detect()) return { id, ...p };
+    }
+    return null;
+  }
+
+  // Scripts are now injected via manifest.json
+
+  function showLiveCaptionsButton(platform) {
+    if (meetingDetected) return;
+    meetingDetected = true;
+
+    ensureHost();
+
+    const btn = document.createElement("button");
+    btn.className = "lingvoos-voiceover-btn lingvoos-meeting-btn";
+    btn.innerHTML = `${platform.icon} <span>Перевод звонка</span>`;
+    btn.style.pointerEvents = "auto";
+    btn.style.position = "fixed";
+    btn.style.top = "12px";
+    btn.style.left = "50%";
+    btn.style.transform = "translateX(-50%)";
+
+    let isActive = false;
+
+    btn.addEventListener("click", async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+
+      // Modules are injected via manifest, no need to wait
+
+      const api = window.__lingvoosLiveCaptionsAPI;
+      const overlayAPI = window.__lingvoosLcOverlayAPI;
+
+      if (!api) {
+        console.warn("[LingvoOS] Live captions API not ready");
+        return;
+      }
+
+      if (isActive) {
+        api.stop();
+        if (overlayAPI) overlayAPI.remove();
+        btn.innerHTML = `${platform.icon} <span>Перевод звонка</span>`;
+        btn.classList.remove("active");
+        isActive = false;
+      } else {
+        if (overlayAPI) overlayAPI.create(platform.name);
+        api.start();
+        btn.innerHTML = `⏹ <span>Остановить</span>`;
+        btn.classList.add("active");
+        isActive = true;
+      }
+    });
+
+    shadow.appendChild(btn);
+    liveCaptionsBtn = btn;
+
+    // Слушаем остановку
+    window.addEventListener("livecaptions-status", (ev) => {
+      if (ev.detail.status === "stopped") {
+        btn.innerHTML = `${platform.icon} <span>Перевод звонка</span>`;
+        btn.classList.remove("active");
+        isActive = false;
+      }
+    });
+  }
+
+  // Проверяем, находимся ли мы на платформе для звонков
+  function checkForMeeting() {
+    const platform = detectMeetingPlatform();
+    if (platform) {
+      showLiveCaptionsButton(platform);
+    }
+  }
+
+  checkForMeeting();
+  // Повторные проверки для SPA-навигации
+  setTimeout(checkForMeeting, 3000);
+  setTimeout(checkForMeeting, 8000);
+
+  // Слушаем навигацию (SPA)
+  let lastHref = location.href;
+  const navCheckInterval = setInterval(() => {
+    if (location.href !== lastHref) {
+      lastHref = location.href;
+      meetingDetected = false;
+      checkForMeeting();
+    }
+  }, 2000);
 })();

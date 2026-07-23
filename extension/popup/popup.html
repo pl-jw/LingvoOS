@@ -82,6 +82,49 @@
         <input type="number" id="setting-timeout" min="0" max="60" value="0">
       </label>
 
+      <div class="settings-separator"></div>
+      <div class="settings-subtitle">🎙 Закадровый перевод</div>
+
+      <label class="setting-label">
+        Голос озвучки
+        <select id="setting-voiceover-voice"></select>
+      </label>
+
+      <label class="setting-label">
+        Громкость перевода
+        <input type="range" id="setting-voiceover-vol" min="0" max="100" value="85">
+        <span id="setting-voiceover-vol-val" class="range-val">85%</span>
+      </label>
+
+      <label class="setting-label">
+        Громкость оригинала (при озвучке)
+        <input type="range" id="setting-voiceover-orig-vol" min="0" max="100" value="15">
+        <span id="setting-voiceover-orig-vol-val" class="range-val">15%</span>
+      </label>
+
+      <div class="settings-separator"></div>
+      <div class="settings-subtitle">☁️ Резервные сервисы Azure (платно)</div>
+
+      <label class="setting-label">
+        Azure Speech ключ (озвучка)
+        <input type="password" id="setting-azure-key" placeholder="необязательно">
+      </label>
+
+      <label class="setting-label">
+        Регион Azure Speech
+        <input type="text" id="setting-azure-region" placeholder="напр. westeurope">
+      </label>
+
+      <label class="setting-label">
+        Azure Translator ключ (перевод)
+        <input type="password" id="setting-azure-translator-key" placeholder="необязательно">
+      </label>
+
+      <label class="setting-label">
+        Регион Azure Translator
+        <input type="text" id="setting-azure-translator-region" placeholder="необязательно">
+      </label>
+
       <button id="btn-save-settings" class="btn-primary">Сохранить</button>
     </div>
   </div>

@@ -251,3 +251,68 @@
 .popup-drag-handle {
   cursor: move;
 }
+
+/* ─── Кнопка закадровного перевода ──────────────────────────────── */
+
+.lingvoos-voiceover-btn {
+  position: fixed;
+  z-index: 2147483646;
+  background: var(--overlay, rgba(30, 30, 46, 0.92));
+  color: var(--text, #CDD6F4);
+  border: 1px solid rgba(137, 180, 250, 0.25);
+  border-radius: 10px;
+  padding: 7px 14px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.25s ease;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  opacity: 0.7;
+}
+
+.lingvoos-voiceover-btn:hover {
+  opacity: 1;
+  border-color: rgba(137, 180, 250, 0.5);
+  box-shadow: 0 4px 20px rgba(137, 180, 250, 0.15), 0 4px 16px rgba(0,0,0,0.3);
+  transform: translateY(-1px);
+}
+
+.lingvoos-voiceover-btn.active {
+  background: rgba(137, 180, 250, 0.18);
+  border-color: var(--accent, #89B4FA);
+  color: var(--accent, #89B4FA);
+  opacity: 1;
+  box-shadow: 0 0 16px rgba(137, 180, 250, 0.2), 0 4px 16px rgba(0,0,0,0.25);
+}
+
+.lingvoos-voiceover-btn.active:hover {
+  background: rgba(243, 139, 168, 0.18);
+  border-color: var(--red, #F38BA8);
+  color: var(--red, #F38BA8);
+}
+
+.lingvoos-voiceover-btn span {
+  font-size: 12px;
+  letter-spacing: 0.3px;
+}
+
+/* ─── Кнопка перевода звонка (Teams/Zoom/Meet) ─────────────────── */
+
+.lingvoos-meeting-btn {
+  animation: lingvoos-meeting-pulse 3s ease-in-out 1;
+}
+
+@keyframes lingvoos-meeting-pulse {
+  0%, 100% { box-shadow: 0 4px 16px rgba(0,0,0,0.3); }
+  50% { box-shadow: 0 0 20px rgba(137, 180, 250, 0.4), 0 4px 16px rgba(0,0,0,0.3); }
+}
+
+.lingvoos-meeting-btn.active {
+  animation: none;
+}

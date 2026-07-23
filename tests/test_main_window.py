@@ -26,21 +26,22 @@ def _make_window(qapp) -> MainWindow:
 # MainWindow — структура
 # ------------------------------------------------------------------
 
-def test_four_tabs_exist(qapp):
+def test_five_tabs_exist(qapp):
     w = _make_window(qapp)
     tabs = w.findChild(QTabWidget)
     assert tabs is not None
-    assert tabs.count() == 4
+    assert tabs.count() == 5
 
 
 def test_tab_labels(qapp):
     w = _make_window(qapp)
     tabs = w.findChild(QTabWidget)
     labels = [tabs.tabText(i) for i in range(tabs.count())]
-    assert "История" in labels
-    assert "Статистика" in labels
-    assert "Словарь" in labels
-    assert "Перевод" in labels
+    assert "文A Текст" in labels
+    assert "📖 Словарь" in labels
+    assert "🎓 Академия" in labels
+    assert "📜 История" in labels
+    assert "📊 Статистика" in labels
 
 
 def test_geometry_defaults_in_settings(qapp):

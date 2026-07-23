@@ -236,9 +236,12 @@ class _DictWidget(QWidget):
         self._list.clear()
         entries = self._dictionary.entries
         self._count_label.setText(f"Слов: {len(entries)}")
+        from src.core import lookup
         for entry in entries:
             lang_tag = f"[{entry.target_lang}]" if entry.target_lang else ""
-            text = f"{entry.word}  →  {entry.translation}  {lang_tag}"
+            ipa = lookup.fetch_phonetics(entry.word) or lookup.fetch_phonetics(entry.translation)
+            ipa_str = f"  →  {ipa}" if ipa else ""
+            text = f"{entry.word}  →  {entry.translation}{ipa_str}  {lang_tag}"
             item = QListWidgetItem(text)
             item.setData(Qt.ItemDataRole.UserRole, entry)
             self._list.addItem(item)
@@ -269,28 +272,32 @@ class _DictWidget(QWidget):
     def apply_theme(self, c: dict) -> None:
         bg = c["bg"].name() if hasattr(c["bg"], "name") else c["bg"]
         self.setStyleSheet(f"""
-            QWidget {{ background: {bg}; }}
+            QWidget {{ background: {bg}; color: {c['text']}; }}
             QLineEdit {{
                 background: {c['surface']}; color: {c['text']};
-                border: 1px solid {c['hover']}; border-radius: 4px;
-                padding: 4px 8px; min-height: 28px;
+                border: 1px solid {c['hover']}; border-radius: 8px;
+                padding: 6px 12px; font-size: 14px; min-height: 32px;
             }}
             QListWidget {{
-                background: {bg}; color: {c['text']};
-                border: 1px solid {c['hover']}; border-radius: 4px;
+                background: {c['surface']}; color: {c['text']};
+                border: 1px solid {c['hover']}; border-radius: 10px;
+                padding: 6px; outline: none;
             }}
-            QListWidget::item {{ padding: 4px 8px; }}
-            QListWidget::item:alternate {{ background: {c['surface']}; }}
-            QListWidget::item:selected {{ background: {c['accent']}; color: {bg}; }}
-            QLabel {{ color: {c['subtext']}; background: transparent; }}
+            QListWidget::item {{
+                padding: 10px 14px; border-radius: 6px; margin-bottom: 2px;
+                font-size: 14px;
+            }}
+            QListWidget::item:hover {{ background: {c['hover']}; }}
+            QListWidget::item:selected {{ background: {c['accent']}; color: {bg}; font-weight: bold; }}
+            QLabel {{ color: {c['subtext']}; background: transparent; font-size: 13px; }}
             QPushButton {{
                 background: {c['surface']}; color: {c['text']};
-                border: 1px solid {c['pressed']}; border-radius: 4px;
-                padding: 4px 14px; min-height: 28px;
+                border: 1px solid {c['hover']}; border-radius: 6px;
+                padding: 6px 16px; min-height: 32px; font-size: 13px; font-weight: 500;
             }}
             QPushButton:hover   {{ background: {c['hover']}; }}
             QPushButton:pressed {{ background: {c['pressed']}; }}
-            QPushButton:disabled {{ color: {c['subtext']}; }}
+            QPushButton:disabled {{ color: {c['subtext']}; border-color: transparent; }}
         """)
 
 
@@ -488,47 +495,66 @@ class MainWindow(QMainWindow):
         tabs.setDocumentMode(True)
         self.setCentralWidget(tabs)
 
-        # Вкладка История
-        self._history_widget = _HistoryWidget(
-            self._history, self._app_settings.theme, parent=self
+        # 1. Вкладка Перевод (ручной ввод — как в DeepL на 1 месте)
+        self._translate_widget = TranslateWidget(
+            translator=self._translator,
+            executor=self._executor,
+            dictionary=self._dictionary,
+            app_settings=self._app_settings,
+            phonetics=self._phonetics,
+            tts=self._tts,
+            parent=self,
         )
-        self._history_widget.entry_selected.connect(self._on_entry_selected)
-        self._history_widget.word_clicked.connect(self._on_word_clicked)
-        tabs.addTab(self._history_widget, "История")
+        tabs.addTab(self._translate_widget, "文A Текст")
 
-        # Вкладка Статистика
-        self._stats_widget = _StatsWidget(self._stats, parent=self)
-        tabs.addTab(self._stats_widget, "Статистика")
-
-        # Вкладка Словарь
+        # 2. Вкладка Словарь
         self._dict_widget = _DictWidget(
             self._dictionary,
             progress=self._progress,
             theme=self._app_settings.theme,
             parent=self,
         )
-        tabs.addTab(self._dict_widget, "Словарь")
+        self._translate_widget.word_saved.connect(self._dict_widget.populate)
+        tabs.addTab(self._dict_widget, "📖 Словарь")
 
-        # Вкладка Перевод (ручной ввод)
-        self._translate_widget = TranslateWidget(
-            translator=self._translator,
-            executor=self._executor,
+        # 3. Вкладка Академия
+        from src.ui.academy_tab import AcademyWidget
+        self._academy_widget = AcademyWidget(
             dictionary=self._dictionary,
+            progress=self._progress,
+            theme=self._app_settings.theme,
+            phonetics=self._phonetics,
+            tts=self._tts,
+            executor=self._executor,
             app_settings=self._app_settings,
             parent=self,
         )
-        self._translate_widget.word_saved.connect(self._dict_widget.populate)
-        tabs.addTab(self._translate_widget, "Перевод")
+        self._translate_widget.word_saved.connect(self._academy_widget.refresh)
+        tabs.addTab(self._academy_widget, "🎓 Академия")
+
+        # 4. Вкладка История
+        self._history_widget = _HistoryWidget(
+            self._history, self._app_settings.theme, parent=self
+        )
+        self._history_widget.entry_selected.connect(self._on_entry_selected)
+        self._history_widget.word_clicked.connect(self._on_word_clicked)
+        tabs.addTab(self._history_widget, "📜 История")
+
+        # 5. Вкладка Статистика
+        self._stats_widget = _StatsWidget(self._stats, parent=self)
+        tabs.addTab(self._stats_widget, "📊 Статистика")
 
         self._tabs = tabs
         tabs.currentChanged.connect(self._on_tab_changed)
 
     def _on_tab_changed(self, index: int) -> None:
-        if index == 1:   # Статистика — обновляем при переключении
+        if index == 4:   # Статистика — обновляем при переключении
             from src.ui.popup import _THEMES
             c = _THEMES.get(self._app_settings.theme, _THEMES["dark"])
             colors = {k: (v.name() if hasattr(v, "name") else v) for k, v in c.items()}
             self._stats_widget.refresh(self._stats, colors)
+        elif index == 2: # Академия — обновляем при переключении
+            self._academy_widget.refresh()
 
     def _on_entry_selected(self, original: str, translated: str) -> None:
         pass   # можно расширить позже (например, открыть popup)
@@ -637,7 +663,7 @@ class MainWindow(QMainWindow):
         self._dict_widget.populate()
 
     # ------------------------------------------------------------------
-    # Геометрия и тема
+    # Геометрия и тема DeepL + Catppuccin
     # ------------------------------------------------------------------
 
     def closeEvent(self, event) -> None:
@@ -657,17 +683,26 @@ class MainWindow(QMainWindow):
         self.setStyleSheet(f"""
             QMainWindow {{ background: {bg}; }}
             QTabWidget::pane {{ border: none; background: {bg}; }}
+
+            /* Верхняя навигационная панель в стиле DeepL */
+            QTabBar {{
+                background: {c['surface']};
+                padding: 4px 6px;
+            }}
             QTabBar::tab {{
-                background: {c['surface']}; color: {c['subtext']};
-                padding: 6px 18px; border-radius: 4px 4px 0 0;
-                margin-right: 2px;
+                background: transparent; color: {c['subtext']};
+                padding: 6px 16px; border-radius: 6px;
+                margin-right: 4px; font-size: 14px; font-weight: 500;
             }}
             QTabBar::tab:selected {{
-                background: {bg}; color: {c['text']};
-                border-bottom: 2px solid {c['accent']};
+                background: {c['accent']}; color: {bg};
+                font-weight: bold;
             }}
-            QTabBar::tab:hover {{ background: {c['hover']}; }}
+            QTabBar::tab:hover:!selected {{
+                background: {c['hover']}; color: {c['text']};
+            }}
         """)
         self._stats_widget.apply_theme(c)
         self._dict_widget.apply_theme(c)
         self._translate_widget.apply_theme(c)
+        self._academy_widget.apply_theme(c)

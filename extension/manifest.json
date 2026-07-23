@@ -14,7 +14,11 @@
   "host_permissions": [
     "https://api-free.deepl.com/*",
     "https://api.deepl.com/*",
-    "https://api.datamuse.com/*"
+    "https://api.datamuse.com/*",
+    "wss://speech.platform.bing.com/*",
+    "https://*.tts.speech.microsoft.com/*",
+    "https://api.cognitive.microsofttranslator.com/*",
+    "https://www.youtube.com/*"
   ],
 
   "background": {
@@ -24,7 +28,13 @@
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "js": ["content.js"],
+      "js": [
+        "voiceover.js",
+        "voiceover-overlay.js",
+        "live-captions.js",
+        "live-captions-overlay.js",
+        "content.js"
+      ],
       "css": [],
       "run_at": "document_idle"
     }

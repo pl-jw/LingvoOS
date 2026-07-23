@@ -19,15 +19,42 @@ const DEFAULT_SETTINGS = {
   autoPopup: false,             // true = popup сразу при выделении
   selectionMinLen: 2,
   popupCloseTimeout: 0,        // 0 = не закрывать автоматически
+  // ── Закадровый перевод ──
+  voiceoverVoice: "",          // "" = авто (по языку перевода), или конкретный голос
+  voiceoverVolume: 0.85,       // громкость перевода (0–1)
+  voiceoverOriginalVolume: 0.15, // громкость оригинала при озвучке (0–1)
+  voiceoverSpeed: 0,           // коррекция скорости TTS (−50..+100 %)
+  // Платный fallback TTS — Azure AI Speech (тот же каталог голосов, что и Edge TTS,
+  // но по официальному API с ключом). Используется, если Edge TTS недоступен.
+  azureSpeechKey: "",
+  azureSpeechRegion: "",       // напр. "westeurope"
+  // Платный fallback перевода — Azure Translator (2М симв./мес бесплатно).
+  // Используется, если у DeepL закончилась квота или ключ не задан.
+  azureTranslatorKey: "",
+  azureTranslatorRegion: "",   // нужен только для региональных ресурсов
 };
 
 const LANGUAGES = [
   { code: "RU",    label: "Русский" },
+  { code: "EN-US", label: "Английский (США)" },
+  { code: "EN-GB", label: "Английский (UK)" },
   { code: "DE",    label: "Немецкий" },
   { code: "FR",    label: "Французский" },
   { code: "ES",    label: "Испанский" },
-  { code: "EN-GB", label: "Английский (EN)" },
+  { code: "IT",    label: "Итальянский" },
+  { code: "PT",    label: "Португальский" },
+  { code: "TR",    label: "Турецкий" },
+  { code: "PL",    label: "Польский" },
+  { code: "UK",    label: "Украинский" },
   { code: "HE",    label: "Иврит" },
+  { code: "JA",    label: "Японский" },
+  { code: "ZH",    label: "Китайский" },
+  { code: "KO",    label: "Корейский" },
+  { code: "AR",    label: "Арабский" },
+  { code: "HI",    label: "Хинди" },
+  { code: "KK",    label: "Казахский" },
+  { code: "NL",    label: "Нидерландский" },
+  { code: "SV",    label: "Шведский" },
 ];
 
 const THEMES = [

@@ -20,28 +20,58 @@ from loguru import logger
 
 LANGUAGES: list[tuple[str, str]] = [
     ("RU",    "Русский"),
+    ("EN-US", "Английский (США)"),
+    ("EN-GB", "Английский (UK)"),
     ("DE",    "Немецкий"),
     ("FR",    "Французский"),
     ("ES",    "Испанский"),
-    ("EN-GB", "Английский (EN)"),
+    ("IT",    "Итальянский"),
+    ("PT",    "Португальский"),
+    ("TR",    "Турецкий"),
+    ("PL",    "Польский"),
+    ("UK",    "Украинский"),
     ("HE",    "Иврит"),
+    ("JA",    "Японский"),
+    ("ZH",    "Китайский"),
+    ("KO",    "Корейский"),
+    ("AR",    "Арабский"),
+    ("HI",    "Хинди"),
+    ("KK",    "Казахский"),
+    ("NL",    "Нидерландский"),
+    ("SV",    "Шведский"),
 ]
 
 TTS_VOICES: list[tuple[str, str]] = [
-    ("en-US-GuyNeural",   "Guy  (США, муж.)"),
-    ("en-US-JennyNeural", "Jenny  (США, жен.)"),
-    ("en-GB-RyanNeural",  "Ryan  (Великобритания, муж.)"),
+    ("en-US-GuyNeural",         "Guy  (США, муж.)"),
+    ("en-US-JennyNeural",       "Jenny  (США, жен.)"),
+    ("en-GB-RyanNeural",        "Ryan  (Великобритания, муж.)"),
+    ("ru-RU-DmitryNeural",      "Dmitry  (Россия, муж.)"),
+    ("ru-RU-SvetlanaNeural",    "Svetlana  (Россия, жен.)"),
 ]
 
 # Голос для озвучки ПЕРЕВОДА — по коду целевого языка.
-# edge-tts поддерживает все эти голоса.
 LANG_VOICES: dict[str, str] = {
     "RU":    "ru-RU-DmitryNeural",
+    "EN-US": "en-US-GuyNeural",
+    "EN-GB": "en-GB-RyanNeural",
+    "EN":    "en-US-GuyNeural",
     "DE":    "de-DE-ConradNeural",
     "FR":    "fr-FR-HenriNeural",
     "ES":    "es-ES-AlvaroNeural",
-    "EN-GB": "en-US-GuyNeural",
+    "IT":    "it-IT-DiegoNeural",
+    "PT":    "pt-BR-AntonioNeural",
+    "TR":    "tr-TR-AhmetNeural",
+    "PL":    "pl-PL-MarekNeural",
+    "UK":    "uk-UA-OstapNeural",
     "HE":    "he-IL-AvriNeural",
+    "JA":    "ja-JP-KeitaNeural",
+    "ZH":    "zh-CN-YunxiNeural",
+    "KO":    "ko-KR-InJoonNeural",
+    "AR":    "ar-SA-HamedNeural",
+    "HI":    "hi-IN-MadhurNeural",
+    "KK":    "kk-KZ-DauletNeural",
+    "NL":    "nl-NL-MaartenNeural",
+    "SV":    "sv-SE-MattiasNeural",
 }
 
 THEMES: list[tuple[str, str]] = [
@@ -58,22 +88,56 @@ CLOSE_TIMEOUTS: list[tuple[int, str]] = [
     (30, "30 с"),
 ]
 
-# Варианты голосов для озвучки перевода — 2–3 голоса на язык.
+# Варианты голосов для озвучки перевода — мужские и женские нейросети.
 LANG_VOICE_OPTIONS: dict[str, list[tuple[str, str]]] = {
     "RU":    [("ru-RU-DmitryNeural",   "Dmitry (муж.)"),
               ("ru-RU-SvetlanaNeural",  "Svetlana (жен.)"),
               ("ru-RU-DariyaNeural",    "Dariya (жен.)")],
+    "EN-US": [("en-US-GuyNeural",      "Guy (муж.)"),
+              ("en-US-JennyNeural",    "Jenny (жен.)"),
+              ("en-US-AriaNeural",     "Aria (жен.)"),
+              ("en-US-ChristopherNeural", "Christopher (муж.)")],
+    "EN-GB": [("en-GB-RyanNeural",     "Ryan (муж.)"),
+              ("en-GB-SoniaNeural",    "Sonia (жен.)"),
+              ("en-GB-ThomasNeural",   "Thomas (муж.)")],
     "DE":    [("de-DE-ConradNeural",   "Conrad (муж.)"),
-              ("de-DE-KatjaNeural",    "Katja (жен.)")],
+              ("de-DE-KatjaNeural",    "Katja (жен.)"),
+              ("de-DE-KillianNeural",  "Killian (муж.)")],
     "FR":    [("fr-FR-HenriNeural",    "Henri (муж.)"),
-              ("fr-FR-DeniseNeural",   "Denise (жен.)")],
+              ("fr-FR-DeniseNeural",   "Denise (жен.)"),
+              ("fr-FR-AlainNeural",    "Alain (муж.)")],
     "ES":    [("es-ES-AlvaroNeural",   "Alvaro (муж.)"),
-              ("es-ES-ElviraNeural",   "Elvira (жен.)")],
-    "EN-GB": [("en-US-GuyNeural",      "Guy (США, муж.)"),
-              ("en-US-JennyNeural",    "Jenny (США, жен.)"),
-              ("en-GB-RyanNeural",     "Ryan (UK, муж.)")],
+              ("es-ES-ElviraNeural",   "Elvira (жен.)"),
+              ("es-ES-JorgeNeural",    "Jorge (муж.)")],
+    "IT":    [("it-IT-DiegoNeural",    "Diego (муж.)"),
+              ("it-IT-ElsaNeural",     "Elsa (жен.)")],
+    "PT":    [("pt-BR-AntonioNeural",  "Antonio (муж., Бразилия)"),
+              ("pt-BR-FranciscaNeural","Francisca (жен., Бразилия)"),
+              ("pt-PT-DuarteNeural",   "Duarte (муж.)")],
+    "TR":    [("tr-TR-AhmetNeural",    "Ahmet (муж.)"),
+              ("tr-TR-EmelNeural",     "Emel (жен.)")],
+    "PL":    [("pl-PL-MarekNeural",    "Marek (муж.)"),
+              ("pl-PL-ZofiaNeural",    "Zofia (жен.)")],
+    "UK":    [("uk-UA-OstapNeural",    "Ostap (муж.)"),
+              ("uk-UA-PolinaNeural",   "Polina (жен.)")],
     "HE":    [("he-IL-AvriNeural",     "Avri (муж.)"),
               ("he-IL-HilaNeural",     "Hila (жен.)")],
+    "JA":    [("ja-JP-KeitaNeural",    "Keita (муж.)"),
+              ("ja-JP-NanamiNeural",   "Nanami (жен.)")],
+    "ZH":    [("zh-CN-YunxiNeural",    "Yunxi (муж.)"),
+              ("zh-CN-XiaoxiaoNeural", "Xiaoxiao (жен.)")],
+    "KO":    [("ko-KR-InJoonNeural",   "InJoon (муж.)"),
+              ("ko-KR-SunHiNeural",    "SunHi (жен.)")],
+    "AR":    [("ar-SA-HamedNeural",    "Hamed (муж.)"),
+              ("ar-SA-ZariyahNeural",  "Zariyah (жен.)")],
+    "HI":    [("hi-IN-MadhurNeural",   "Madhur (муж.)"),
+              ("hi-IN-SwaraNeural",    "Swara (жен.)")],
+    "KK":    [("kk-KZ-DauletNeural",   "Daulet (муж.)"),
+              ("kk-KZ-AigulNeural",    "Aigul (жен.)")],
+    "NL":    [("nl-NL-MaartenNeural",  "Maarten (муж.)"),
+              ("nl-NL-FennaNeural",    "Fenna (жен.)")],
+    "SV":    [("sv-SE-MattiasNeural",  "Mattias (муж.)"),
+              ("sv-SE-SofieNeural",    "Sofie (жен.)")],
 }
 
 HOTKEYS: list[tuple[str, str]] = [
@@ -83,8 +147,6 @@ HOTKEYS: list[tuple[str, str]] = [
     ("ctrl+shift+t", "Ctrl+Shift+T"),
 ]
 
-# Голос для озвучки ОРИГИНАЛА — по коду исходного языка (DeepL возвращает в uppercase).
-# Для английского (EN) voice берётся из tts.voice (настройка пользователя в трее).
 SRC_VOICES: dict[str, str] = {
     "RU": "ru-RU-DmitryNeural",
     "DE": "de-DE-ConradNeural",
@@ -101,16 +163,27 @@ SRC_VOICES: dict[str, str] = {
     "ZH": "zh-CN-YunxiNeural",
     "KO": "ko-KR-InJoonNeural",
     "AR": "ar-SA-HamedNeural",
+    "HI": "hi-IN-MadhurNeural",
+    "KK": "kk-KZ-DauletNeural",
+    "SV": "sv-SE-MattiasNeural",
 }
 
-# Слово «переводим» на каждом целевом языке — для анимации загрузки.
 LOADING_WORDS: dict[str, str] = {
     "RU":    "переводим",
     "DE":    "übersetze",
     "FR":    "traduction",
     "ES":    "traduciendo",
     "EN-GB": "translating",
+    "EN-US": "translating",
     "HE":    "מתרגם",
+    "IT":    "traduzione",
+    "PT":    "traduzindo",
+    "TR":    "çevriliyor",
+    "PL":    "tłumaczenie",
+    "UK":    "перекладаємо",
+    "JA":    "翻訳中",
+    "ZH":    "翻译中",
+    "KO":    "번역 중",
 }
 
 

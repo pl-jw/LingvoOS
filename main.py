@@ -175,14 +175,36 @@ def main() -> int:
     title_act.setEnabled(False)
     tray_menu.addSeparator()
 
+    # --- Single Instance Mechanism (Одно запущенное приложение) ---
+    from PyQt6.QtNetwork import QLocalServer, QLocalSocket
+
+    socket_name = "LingvoOS_SingleInstance_Socket_v1"
+    single_socket = QLocalSocket()
+    single_socket.connectToServer(socket_name)
+    if single_socket.waitForConnected(500):
+        # Если экземпляр уже работает — просим его развернуть главное окно и выходим
+        single_socket.write(b"SHOW")
+        single_socket.waitForBytesWritten(1000)
+        single_socket.disconnectFromServer()
+        sys.exit(0)
+
+    # Иначе поднимаем локальный сервер
+    local_server = QLocalServer()
+    QLocalServer.removeServer(socket_name)
+    local_server.listen(socket_name)
+
     # ── Главное окно ──
     _mw: list = []   # ссылка на открытое главное окно (0 или 1 элемент)
 
     def open_main_window() -> None:
         from src.ui.main_window import MainWindow
         if _mw:
-            _mw[0].raise_()
-            _mw[0].activateWindow()
+            w = _mw[0]
+            if w.isMinimized():
+                w.showNormal()
+            w.show()
+            w.raise_()
+            w.activateWindow()
             return
         w = MainWindow(
             history=history,
@@ -200,8 +222,6 @@ def main() -> int:
                 app_settings.main_win_x, app_settings.main_win_y,
                 app_settings.main_win_w, app_settings.main_win_h,
             )
-            # Проверяем что заголовок окна виден хотя бы на одном экране.
-            # Сохранённая позиция может быть от отключённого монитора.
             from PyQt6.QtCore import QPoint
             geo = w.geometry()
             title_mid = QPoint(geo.x() + geo.width() // 2, geo.y())
@@ -218,6 +238,19 @@ def main() -> int:
         w.destroyed.connect(lambda: _mw.clear())
         _mw.append(w)
         w.show()
+        w.raise_()
+        w.activateWindow()
+
+    def handle_single_instance() -> None:
+        conn = local_server.nextPendingConnection()
+        if conn:
+            conn.waitForReadyRead(500)
+            cmd = conn.readAll().data().decode("utf-8", errors="ignore")
+            if "SHOW" in cmd:
+                open_main_window()
+            conn.disconnectFromServer()
+
+    local_server.newConnection.connect(handle_single_instance)
 
     tray_menu.addAction("Главное окно…").triggered.connect(open_main_window)
     tray_menu.addSeparator()
@@ -661,6 +694,9 @@ def main() -> int:
         executor.shutdown(wait=False, cancel_futures=True)
 
     app.aboutToQuit.connect(on_quit)
+
+    # При запуске приложения сразу открываем главное окно на экране
+    open_main_window()
 
     return app.exec()
 

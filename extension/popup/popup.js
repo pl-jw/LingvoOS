@@ -10,11 +10,25 @@
 
 const LANGUAGES = [
   { code: "RU",    label: "Русский" },
+  { code: "EN-US", label: "Английский (США)" },
+  { code: "EN-GB", label: "Английский (UK)" },
   { code: "DE",    label: "Немецкий" },
   { code: "FR",    label: "Французский" },
   { code: "ES",    label: "Испанский" },
-  { code: "EN-GB", label: "Английский (EN)" },
+  { code: "IT",    label: "Итальянский" },
+  { code: "PT",    label: "Португальский" },
+  { code: "TR",    label: "Турецкий" },
+  { code: "PL",    label: "Польский" },
+  { code: "UK",    label: "Украинский" },
   { code: "HE",    label: "Иврит" },
+  { code: "JA",    label: "Японский" },
+  { code: "ZH",    label: "Китайский" },
+  { code: "KO",    label: "Корейский" },
+  { code: "AR",    label: "Арабский" },
+  { code: "HI",    label: "Хинди" },
+  { code: "KK",    label: "Казахский" },
+  { code: "NL",    label: "Нидерландский" },
+  { code: "SV",    label: "Шведский" },
 ];
 
 // ─── DOM ──────────────────────────────────────────────────────────
@@ -42,6 +56,15 @@ const settingTheme = $("#setting-theme");
 const settingTts = $("#setting-tts");
 const settingTimeout = $("#setting-timeout");
 const btnSaveSettings = $("#btn-save-settings");
+const settingVoiceoverVoice = $("#setting-voiceover-voice");
+const settingVoiceoverVol = $("#setting-voiceover-vol");
+const settingVoiceoverVolVal = $("#setting-voiceover-vol-val");
+const settingVoiceoverOrigVol = $("#setting-voiceover-orig-vol");
+const settingVoiceoverOrigVolVal = $("#setting-voiceover-orig-vol-val");
+const settingAzureKey = $("#setting-azure-key");
+const settingAzureRegion = $("#setting-azure-region");
+const settingAzureTranslatorKey = $("#setting-azure-translator-key");
+const settingAzureTranslatorRegion = $("#setting-azure-translator-region");
 
 // ─── Init ─────────────────────────────────────────────────────────
 
@@ -65,6 +88,25 @@ async function init() {
   settingTheme.value = currentSettings.theme || "dark";
   settingTts.checked = currentSettings.ttsEnabled !== false;
   settingTimeout.value = currentSettings.popupCloseTimeout || 0;
+
+  // Voiceover settings
+  loadVoiceoverVoices();
+  settingVoiceoverVol.value = Math.round((currentSettings.voiceoverVolume ?? 0.85) * 100);
+  settingVoiceoverVolVal.textContent = `${settingVoiceoverVol.value}%`;
+  settingVoiceoverOrigVol.value = Math.round((currentSettings.voiceoverOriginalVolume ?? 0.15) * 100);
+  settingVoiceoverOrigVolVal.textContent = `${settingVoiceoverOrigVol.value}%`;
+
+  settingVoiceoverVol.addEventListener("input", () => {
+    settingVoiceoverVolVal.textContent = `${settingVoiceoverVol.value}%`;
+  });
+  settingVoiceoverOrigVol.addEventListener("input", () => {
+    settingVoiceoverOrigVolVal.textContent = `${settingVoiceoverOrigVol.value}%`;
+  });
+
+  settingAzureKey.value = currentSettings.azureSpeechKey || "";
+  settingAzureRegion.value = currentSettings.azureSpeechRegion || "";
+  settingAzureTranslatorKey.value = currentSettings.azureTranslatorKey || "";
+  settingAzureTranslatorRegion.value = currentSettings.azureTranslatorRegion || "";
 
   // Загружаем историю
   loadRecentHistory();
@@ -317,6 +359,13 @@ btnSaveSettings.addEventListener("click", async () => {
     theme: settingTheme.value,
     ttsEnabled: settingTts.checked,
     popupCloseTimeout: parseInt(settingTimeout.value, 10) || 0,
+    voiceoverVoice: settingVoiceoverVoice.value || "",
+    voiceoverVolume: settingVoiceoverVol.value / 100,
+    voiceoverOriginalVolume: settingVoiceoverOrigVol.value / 100,
+    azureSpeechKey: settingAzureKey.value.trim(),
+    azureSpeechRegion: settingAzureRegion.value.trim(),
+    azureTranslatorKey: settingAzureTranslatorKey.value.trim(),
+    azureTranslatorRegion: settingAzureTranslatorRegion.value.trim(),
   };
   currentSettings = await chrome.runtime.sendMessage({
     action: "updateSettings",
@@ -329,6 +378,40 @@ btnSaveSettings.addEventListener("click", async () => {
   btnSaveSettings.textContent = "✓ Сохранено";
   setTimeout(() => (btnSaveSettings.textContent = "Сохранить"), 1500);
 });
+
+// ─── Voiceover voices ───────────────────────────────────────────
+
+async function loadVoiceoverVoices() {
+  try {
+    const data = await chrome.runtime.sendMessage({ action: "getEdgeVoices" });
+    const voices = data.voices || {};
+
+    settingVoiceoverVoice.innerHTML = '<option value="">Авто (по языку)</option>';
+    const groups = {};
+
+    for (const [name, info] of Object.entries(voices)) {
+      const lang = info.lang.split("-")[0].toUpperCase();
+      if (!groups[lang]) groups[lang] = [];
+      groups[lang].push({ name, ...info });
+    }
+
+    for (const [lang, voiceArr] of Object.entries(groups)) {
+      const group = document.createElement("optgroup");
+      group.label = lang;
+      for (const v of voiceArr) {
+        const opt = document.createElement("option");
+        opt.value = v.name;
+        opt.textContent = v.label;
+        group.appendChild(opt);
+      }
+      settingVoiceoverVoice.appendChild(group);
+    }
+
+    if (currentSettings.voiceoverVoice) {
+      settingVoiceoverVoice.value = currentSettings.voiceoverVoice;
+    }
+  } catch { /* ignore */ }
+}
 
 // ─── Start ──────────────────────────────────────────────────────
 
