@@ -1,6 +1,9 @@
 # Visual companion
 .superpowers/
 
+# Рабочие папки конвейера закадрового перевода (аудио/видео, гигабайты)
+dubbing_work/
+
 # Python
 __pycache__/
 *.py[cod]

@@ -259,6 +259,30 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
 async function handleMessage(msg) {
   switch (msg.action) {
+    // ── Закадровый перевод видео без субтитров: локальный сервер LingvoOS ──
+    case "dubbingServerStart": {
+      let resp;
+      try {
+        resp = await fetch("http://127.0.0.1:8765/voiceover", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: msg.url, lang: msg.lang || "auto" }),
+        });
+      } catch {
+        throw new Error(
+          "Сервер LingvoOS не запущен. Запустите на компьютере: python -m tools.dubbing serve"
+        );
+      }
+      if (!resp.ok) throw new Error("Сервер LingvoOS вернул ошибку");
+      return await resp.json();
+    }
+
+    case "dubbingServerPoll": {
+      const resp = await fetch(`http://127.0.0.1:8765/voiceover/${msg.jobId}`);
+      if (!resp.ok) throw new Error("Сервер LingvoOS не отвечает");
+      return await resp.json();
+    }
+
     // ── Батч-перевод страницы (массив строк за один запрос) ──
     case "translateBatch": {
       const settings = await getSettings();

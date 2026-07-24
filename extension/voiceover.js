@@ -463,6 +463,59 @@
     return cues;
   }
 
+  // ─── Распознавание на локальном сервере LingvoOS (видео без субтитров) ──
+
+  /**
+   * Отправляет URL страницы локальному серверу (python -m tools.dubbing serve),
+   * который скачивает звук, распознаёт речь Whisper-ом и переводит на русский.
+   * Возвращает массив реплик {start, end, text, translated} или null.
+   */
+  async function requestServerTranscription() {
+    let jobId;
+    try {
+      const startRes = await chrome.runtime.sendMessage({
+        action: "dubbingServerStart",
+        url: location.href,
+      });
+      if (!startRes || startRes.error || !startRes.job_id) {
+        if (startRes && startRes.error) {
+          dispatchEvent("voiceover-status", { status: "translating", message: startRes.error });
+          await new Promise((r) => setTimeout(r, 3000)); // дать прочитать подсказку
+        }
+        return null;
+      }
+      jobId = startRes.job_id;
+    } catch {
+      return null;
+    }
+
+    // Опрашиваем сервер до 30 минут: длинное видео распознаётся не мгновенно
+    for (let i = 0; i < 900; i++) {
+      await new Promise((r) => setTimeout(r, 2000));
+      if (!active) return null; // озвучку выключили — бросаем ожидание
+      let st;
+      try {
+        st = await chrome.runtime.sendMessage({ action: "dubbingServerPoll", jobId });
+      } catch {
+        return null;
+      }
+      if (!st || st.error) return null;
+      if (st.status === "done") return st.cues && st.cues.length ? st.cues : null;
+      if (st.status === "error") {
+        dispatchEvent("voiceover-status", {
+          status: "error",
+          message: `LingvoOS: ${st.message || "ошибка сервера"}`,
+        });
+        return null;
+      }
+      dispatchEvent("voiceover-status", {
+        status: "translating",
+        message: `LingvoOS: ${st.message || "обработка…"}`,
+      });
+    }
+    return null;
+  }
+
   // ─── Основной конвейер ─────────────────────────────────────────
 
   async function start(video) {
@@ -495,32 +548,43 @@
       rawCues = extractFromDOM();
     }
 
+    let serverCues = null;
     if (!rawCues || rawCues.length === 0) {
-      const startedASR = startAutoSpeechRecognition(videoEl);
-      if (startedASR) {
-        dispatchEvent("voiceover-status", { status: "active", message: "🎙️ Распознавание речи..." });
-      } else {
-        startDOMWatcher();
-        dispatchEvent("voiceover-status", { status: "watching", message: "Ожидание субтитров…" });
+      // Субтитров на странице нет — пробуем распознать речь на локальном сервере LingvoOS
+      serverCues = await requestServerTranscription();
+      if (!active) return; // озвучку выключили, пока ждали сервер
+      if (!serverCues) {
+        const startedASR = startAutoSpeechRecognition(videoEl);
+        if (startedASR) {
+          dispatchEvent("voiceover-status", { status: "active", message: "🎙️ Распознавание речи..." });
+        } else {
+          startDOMWatcher();
+          dispatchEvent("voiceover-status", { status: "watching", message: "Ожидание субтитров…" });
+        }
+        return;
       }
-      return;
     }
 
-    // Переводим субтитры
-    dispatchEvent("voiceover-status", { status: "translating", message: "Перевод субтитров…" });
+    if (serverCues) {
+      // Сервер вернул реплики уже с русским переводом
+      translatedCues = serverCues;
+    } else {
+      // Переводим субтитры
+      dispatchEvent("voiceover-status", { status: "translating", message: "Перевод субтитров…" });
 
-    try {
-      const result = await chrome.runtime.sendMessage({
-        action: "translateForVoiceover",
-        cues: rawCues,
-        targetLang: settings.targetLang,
-      });
-      if (result && result.error) throw new Error(result.error);
-      translatedCues = result.cues || [];
-    } catch (err) {
-      dispatchEvent("voiceover-status", { status: "error", message: `Ошибка перевода: ${err.message}` });
-      stop();
-      return;
+      try {
+        const result = await chrome.runtime.sendMessage({
+          action: "translateForVoiceover",
+          cues: rawCues,
+          targetLang: settings.targetLang,
+        });
+        if (result && result.error) throw new Error(result.error);
+        translatedCues = result.cues || [];
+      } catch (err) {
+        dispatchEvent("voiceover-status", { status: "error", message: `Ошибка перевода: ${err.message}` });
+        stop();
+        return;
+      }
     }
 
     if (translatedCues.length === 0) {

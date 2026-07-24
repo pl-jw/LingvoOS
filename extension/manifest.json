@@ -18,7 +18,8 @@
     "wss://speech.platform.bing.com/*",
     "https://*.tts.speech.microsoft.com/*",
     "https://api.cognitive.microsofttranslator.com/*",
-    "https://www.youtube.com/*"
+    "https://www.youtube.com/*",
+    "http://127.0.0.1:8765/*"
   ],
 
   "background": {
