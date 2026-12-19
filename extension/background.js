@@ -291,10 +291,11 @@ async function geminiTranslate(text, targetLang, apiKey, glossaryText) {
   let lastStatus = 0;
   for (const model of models) {
     const resp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        // Ключ — только в заголовке: адрес запроса попадает в журналы и тексты ошибок
+        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
           generationConfig: { temperature: 0.2 },
