@@ -507,6 +507,34 @@ class MainWindow(QMainWindow):
         )
         tabs.addTab(self._translate_widget, "文A Текст")
 
+        # 1b. Вкладка Изображения (OCR-перевод картинок)
+        from src.ui.image_tab import ImageTranslateWidget
+        self._image_widget = ImageTranslateWidget(
+            translator=self._translator,
+            executor=self._executor,
+            app_settings=self._app_settings,
+            tts=self._tts,
+            parent=self,
+        )
+        tabs.addTab(self._image_widget, "🖼 Изображения")
+
+        # 1c. Вкладка Файлы (перевод документов TXT/DOCX/PDF)
+        from src.ui.file_tab import FileTranslateWidget
+        self._file_widget = FileTranslateWidget(
+            translator=self._translator,
+            executor=self._executor,
+            app_settings=self._app_settings,
+            tts=self._tts,
+            parent=self,
+        )
+        tabs.addTab(self._file_widget, "📄 Файлы")
+
+        # 1d. Вкладка Живой перевод (звук компьютера → русский текст)
+        from src.config import settings
+        from src.ui.live_tab import LiveTranslateWidget
+        self._live_widget = LiveTranslateWidget(settings.gemini_api_key, parent=self)
+        tabs.addTab(self._live_widget, "🎙 Живой перевод")
+
         # 2. Вкладка Словарь
         self._dict_widget = _DictWidget(
             self._dictionary,
@@ -548,12 +576,13 @@ class MainWindow(QMainWindow):
         tabs.currentChanged.connect(self._on_tab_changed)
 
     def _on_tab_changed(self, index: int) -> None:
-        if index == 4:   # Статистика — обновляем при переключении
+        widget = self._tabs.widget(index)
+        if widget is self._stats_widget:   # Статистика — обновляем при переключении
             from src.ui.popup import _THEMES
             c = _THEMES.get(self._app_settings.theme, _THEMES["dark"])
             colors = {k: (v.name() if hasattr(v, "name") else v) for k, v in c.items()}
             self._stats_widget.refresh(self._stats, colors)
-        elif index == 2: # Академия — обновляем при переключении
+        elif widget is self._academy_widget: # Академия — обновляем при переключении
             self._academy_widget.refresh()
 
     def _on_entry_selected(self, original: str, translated: str) -> None:
@@ -668,6 +697,8 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         QApplication.instance().removeEventFilter(self)
+        # Окно спрятано — перевода не видно, значит и звук в Google не шлём
+        self._live_widget.stop()
         geo = self.geometry()
         self._app_settings.main_win_x = geo.x()
         self._app_settings.main_win_y = geo.y()
@@ -691,8 +722,8 @@ class MainWindow(QMainWindow):
             }}
             QTabBar::tab {{
                 background: transparent; color: {c['subtext']};
-                padding: 6px 16px; border-radius: 6px;
-                margin-right: 4px; font-size: 14px; font-weight: 500;
+                padding: 6px 7px; border-radius: 6px;
+                margin-right: 1px; font-size: 13px; font-weight: 500;
             }}
             QTabBar::tab:selected {{
                 background: {c['accent']}; color: {bg};
@@ -705,4 +736,7 @@ class MainWindow(QMainWindow):
         self._stats_widget.apply_theme(c)
         self._dict_widget.apply_theme(c)
         self._translate_widget.apply_theme(c)
+        self._image_widget.apply_theme(c)
+        self._file_widget.apply_theme(c)
+        self._live_widget.apply_theme(c)
         self._academy_widget.apply_theme(c)

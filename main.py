@@ -23,6 +23,7 @@ from loguru import logger
 
 from src.config import settings
 from src.utils.logger import setup_logger
+from src.utils.net import prefer_ipv4
 from src.ui.popup import TranslationPopup
 from src.ui.screenshot_overlay import ScreenshotOverlay
 from src.core.capture import (
@@ -130,8 +131,16 @@ def _create_tray_icon() -> QIcon:
 
 def main() -> int:
     setup_logger()
+    prefer_ipv4()   # до первого сетевого запроса: IPv6 у пользователя не работает
     logger.info("=" * 50)
     logger.info("LingvoOS starting...")
+    # Модуль ocr импортируется выше, ДО настройки логгера, поэтому его собственные
+    # сообщения в файл не попадают. Дублируем состояние здесь: иначе сбой OCR в
+    # собранном exe остаётся полностью немым (так он и прожил незамеченным).
+    if ocr.is_available():
+        logger.info("OCR доступен, языки: " + ", ".join(ocr.available_languages()))
+    else:
+        logger.warning(f"OCR недоступен: {ocr.unavailable_reason()}")
 
     signal.signal(signal.SIGINT, signal.SIG_DFL)
 
@@ -144,7 +153,8 @@ def main() -> int:
     popup        = TranslationPopup()
     popup.apply_appearance_settings(app_settings)
     popup.apply_font_settings(app_settings)
-    translator   = Translator(api_key=settings.deepl_api_key)
+    translator   = Translator(api_key=settings.deepl_api_key, gemini_api_key=settings.gemini_api_key)
+    translator.engine = app_settings.translation_engine
     phonetics    = Phonetics()
     tts          = TTS(voice=app_settings.tts_voice)
     mixer_ok     = init_pygame_mixer()
@@ -192,6 +202,11 @@ def main() -> int:
     local_server = QLocalServer()
     QLocalServer.removeServer(socket_name)
     local_server.listen(socket_name)
+
+    # Автозапуск dubbing-сервера для озвучки видео (расширение само его запустить
+    # не может). Поднимаем только в главном экземпляре; гасим при выходе.
+    from src.core import dubbing_launcher
+    _dubbing_proc = dubbing_launcher.start_server()
 
     # ── Главное окно ──
     _mw: list = []   # ссылка на открытое главное окно (0 или 1 элемент)
@@ -292,6 +307,32 @@ def main() -> int:
 
     voice_group.triggered.connect(on_voice_changed)
 
+    # ── Подменю «Движок перевода» (ручной выбор) ──
+    _ENGINES = [
+        ("auto",   "Авто (DeepL → Gemini → Google)"),
+        ("deepl",  "DeepL"),
+        ("gemini", "Gemini"),
+        ("google", "Google"),
+        ("argos",  "Argos (локально, без лимитов)"),
+    ]
+    engine_menu = tray_menu.addMenu("Движок перевода")
+    engine_group = QActionGroup(engine_menu)
+    engine_group.setExclusive(True)
+    for code, label in _ENGINES:
+        act = engine_menu.addAction(label)
+        act.setCheckable(True)
+        act.setChecked(code == app_settings.translation_engine)
+        act.setData(code)
+        engine_group.addAction(act)
+
+    def on_engine_changed(action) -> None:
+        app_settings.translation_engine = action.data()
+        translator.engine = action.data()
+        app_settings.save()
+        logger.info(f"Движок перевода: {app_settings.translation_engine}")
+
+    engine_group.triggered.connect(on_engine_changed)
+
     # ── Тема ──
     theme_menu  = tray_menu.addMenu("Тема")
     theme_group = QActionGroup(theme_menu)
@@ -335,6 +376,21 @@ def main() -> int:
         dlg.activateWindow()
 
     tray_menu.addAction("Настройки…").triggered.connect(open_settings)
+
+    # ── Автозапуск при входе в Windows (галочка вкл/выкл; та же опция есть и в Настройках) ──
+    from src.core.autostart import is_autostart_enabled, set_autostart
+    autostart_act = tray_menu.addAction("Запуск при старте Windows")
+    autostart_act.setCheckable(True)
+    autostart_act.setChecked(is_autostart_enabled())
+
+    def _toggle_autostart(checked: bool) -> None:
+        set_autostart(checked)
+        # перечитываем реальное состояние (на случай ошибки записи в реестр)
+        autostart_act.setChecked(is_autostart_enabled())
+
+    autostart_act.triggered.connect(_toggle_autostart)
+    # держим галочку в трее в актуальном состоянии (могли переключить в Настройках)
+    tray_menu.aboutToShow.connect(lambda: autostart_act.setChecked(is_autostart_enabled()))
 
     # ── Статистика ──
     def show_stats() -> None:
@@ -692,6 +748,7 @@ def main() -> int:
         screenshot_hotkey.stop()
         tts.stop()
         executor.shutdown(wait=False, cancel_futures=True)
+        dubbing_launcher.stop_server(_dubbing_proc)
 
     app.aboutToQuit.connect(on_quit)
 

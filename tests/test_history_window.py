@@ -15,7 +15,7 @@ from unittest.mock import patch
 from PyQt6.QtWidgets import QApplication, QLabel
 from PyQt6.QtCore import Qt
 
-from src.ui.history_window import HistoryWindow, _HighlightDelegate, CompareDialog
+from src.ui.history_window import HistoryWindow, _HighlightDelegate, CompareDialog, _HistoryWidget, _csv_safe
 from src.core.history import TranslationHistory, HistoryEntry
 
 
@@ -457,3 +457,29 @@ def test_context_menu_toggle_favorite(qapp, two_entries) -> None:
         assert not entry.is_favorite
         w._toggle_favorite(entry)
         assert two_entries.entries[0].is_favorite
+
+# ---------------------------------------------------------------------------
+# Экспорт CSV — защита от формульной инъекции
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("raw", ["=cmd|'/c calc'!A1", "+1+1", "-1", "@SUM(A1)", "\t=x", "\r=x"])
+def test_csv_safe_neutralises_formula_prefix(raw) -> None:
+    assert _csv_safe(raw) == "'" + raw
+
+
+@pytest.mark.parametrize("raw", ["Привет", "hello world", "", "1+1", "a=b"])
+def test_csv_safe_leaves_plain_text(raw) -> None:
+    assert _csv_safe(raw) == raw
+
+
+def test_export_csv_escapes_formulas(tmp_path) -> None:
+    from types import SimpleNamespace
+    hyper = '=HYPERLINK("http://evil")'
+    entries = [SimpleNamespace(original=hyper, translated="Привет",
+                               source_lang="EN", target_lang="RU")]
+    out = tmp_path / "h.csv"
+    _HistoryWidget._export_csv(str(out), entries)
+    with open(out, encoding="utf-8-sig", newline="") as f:
+        rows = list(csv.reader(f))
+    assert rows[1][0] == "'" + hyper
+    assert rows[1][1] == "Привет"

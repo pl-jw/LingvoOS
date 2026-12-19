@@ -630,11 +630,8 @@
 
   // ─── Закадровый перевод видео ─────────────────────────────────
 
-  let voiceoverInjected = false;
   let voiceoverBtn = null;
   let trackedVideos = new WeakSet();
-
-  // Scripts are now injected via manifest.json
 
   /**
    * Показывает кнопку «🎙 Перевод» рядом с видеоплеером.
@@ -769,7 +766,6 @@
     },
   };
 
-  let liveCaptionsInjected = false;
   let liveCaptionsBtn = null;
   let meetingDetected = false;
 
@@ -856,7 +852,7 @@
 
   // Слушаем навигацию (SPA)
   let lastHref = location.href;
-  const navCheckInterval = setInterval(() => {
+  setInterval(() => {
     if (location.href !== lastHref) {
       lastHref = location.href;
       meetingDetected = false;

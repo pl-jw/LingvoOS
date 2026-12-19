@@ -449,3 +449,29 @@ body::-webkit-scrollbar-thumb { background: var(--surface); border-radius: 3px; 
   display: block;
   margin-top: 1px;
 }
+
+
+/* ─── Лампочка состояния локального сервера ─────────────────────────
+   Зелёная — сервер LingvoOS запущен: доступны локальный перевод (Argos)
+   и качественная озвучка. Красная — не запущен: перевод идёт только
+   через интернет-движки. */
+.server-lamp {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  opacity: 0.9;
+  cursor: default;
+}
+.server-lamp .lamp-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #6c7086;
+  box-shadow: 0 0 5px rgba(0, 0, 0, 0.4);
+}
+.server-lamp.lamp-on  .lamp-dot { background: #a6e3a1; box-shadow: 0 0 6px #a6e3a1; }
+.server-lamp.lamp-off .lamp-dot { background: #f38ba8; box-shadow: 0 0 6px #f38ba8; }
+.server-lamp.lamp-on  .lamp-text { color: #a6e3a1; }
+.server-lamp.lamp-off .lamp-text { color: #f38ba8; }

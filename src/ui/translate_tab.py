@@ -44,6 +44,7 @@ _SOURCE_LANGS: list[tuple[str, str]] = [
     ("CS",   "Чешский"),
     ("SV",   "Шведский"),
     ("AR",   "Арабский"),
+    ("HE",   "Иврит"),
 ]
 
 # Языки-цели: DeepL использует детальные коды (EN-GB, PT-PT и т.д.)
@@ -63,6 +64,7 @@ _TARGET_LANGS: list[tuple[str, str]] = [
     ("NL",    "Нидерландский"),
     ("PT-PT", "Португальский"),
     ("CS",    "Чешский"),
+    ("HE",    "Иврит"),
 ]
 
 
@@ -111,6 +113,8 @@ class TranslateWidget(QWidget):
         self._current_source      = ""
         self._current_translation = ""
         self._detected_src        = "EN"
+        self._text_font_pt = 16          # размер шрифта полей (кнопка AA его меняет)
+        self._theme_c: Optional[dict] = None   # последние цвета темы (для AA)
 
         self._bridge = _Bridge()
         self._bridge.result_ready.connect(self._on_result)
@@ -285,6 +289,36 @@ class TranslateWidget(QWidget):
 
         root_layout.addWidget(self._main_splitter)
 
+        # ── 4. Нижняя панель инструментов (как в DeepL, справа) ──
+        bottom_bar = QHBoxLayout()
+        bottom_bar.setSpacing(6)
+        bottom_bar.addStretch()
+
+        self._font_btn = QPushButton("AA")
+        self._font_btn.setObjectName("dl_icon_btn")
+        self._font_btn.setToolTip("Размер шрифта")
+        self._font_btn.clicked.connect(self._on_font_size)
+
+        self._bottom_tts_btn = QPushButton("🔊")
+        self._bottom_tts_btn.setObjectName("dl_icon_btn")
+        self._bottom_tts_btn.setToolTip("Озвучить перевод")
+        self._bottom_tts_btn.clicked.connect(self._on_tts_target)
+
+        self._bottom_copy_btn = QPushButton("⎘")
+        self._bottom_copy_btn.setObjectName("dl_icon_btn")
+        self._bottom_copy_btn.setToolTip("Скопировать перевод")
+        self._bottom_copy_btn.clicked.connect(self._on_copy_target)
+
+        self._help_btn = QPushButton("❓")
+        self._help_btn.setObjectName("dl_icon_btn")
+        self._help_btn.setToolTip("Справка")
+        self._help_btn.clicked.connect(self._on_help)
+
+        for btn in (self._font_btn, self._bottom_tts_btn, self._bottom_copy_btn, self._help_btn):
+            bottom_bar.addWidget(btn)
+
+        root_layout.addLayout(bottom_bar)
+
     # ------------------------------------------------------------------
     # Логика
     # ------------------------------------------------------------------
@@ -303,7 +337,6 @@ class TranslateWidget(QWidget):
 
     def _on_swap_languages(self) -> None:
         """Меняет местами исходный и целевой языки в стиле DeepL."""
-        src_idx = self._src_combo.currentIndex()
         src_code = self._src_combo.currentData()
         tgt_code = self._tgt_combo.currentData()
 
@@ -359,6 +392,17 @@ class TranslateWidget(QWidget):
         target_lang = tgt_code
         translator  = self._translator
         phonetics_svc = self._phonetics
+
+        # Языки совпадают — переводить нечего. Раньше запрос всё равно уходил в API
+        # и возвращал тот же текст: выглядело как поломка и тратило запрос из
+        # суточного лимита. "EN-GB" сравниваем по базовой части ("EN").
+        if source_lang and source_lang.split("-")[0] == target_lang.split("-")[0]:
+            self._output.setText(
+                f"Язык оригинала и язык перевода совпадают "
+                f"({self._tgt_combo.currentText()}) — переводить нечего. "
+                f"Выбери другой язык справа или поставь «Авто» слева."
+            )
+            return
 
         self._save_btn.setEnabled(False)
 
@@ -449,7 +493,7 @@ class TranslateWidget(QWidget):
             alts = alt_data.get("alternatives", [])
             filtered = [a for a in alts if a.lower() != translation.lower()]
             if filtered:
-                self._dict_title.setText(f"📖 Варианты перевода")
+                self._dict_title.setText("📖 Варианты перевода")
                 self._dict_content.setText("<b>Варианты:</b> " + ", ".join(filtered[:8]))
             else:
                 self._dict_title.setText("📖 Словарные статьи")
@@ -502,11 +546,38 @@ class TranslateWidget(QWidget):
         tts = self._tts
         self._executor.submit(lambda: tts.play(tts.synthesize(text, voice=voice)))
 
+    _FONT_SIZES = [14, 16, 19, 23]   # цикл размеров по кнопке AA
+
+    def _on_font_size(self) -> None:
+        """Циклически меняет размер шрифта полей ввода/вывода (кнопка AA)."""
+        sizes = self._FONT_SIZES
+        idx = sizes.index(self._text_font_pt) if self._text_font_pt in sizes else 1
+        self._text_font_pt = sizes[(idx + 1) % len(sizes)]
+        if self._theme_c:
+            self.apply_theme(self._theme_c)
+
+    def _on_help(self) -> None:
+        from PyQt6.QtWidgets import QMessageBox
+        hk = getattr(self._settings, "hotkey", "ctrl+shift+q")
+        text = (
+            "LingvoOS — быстрый перевод и изучение языков.\n\n"
+            f"• Горячая клавиша перевода выделенного текста: {hk}\n"
+            "• Двойной Ctrl+C — перевести выделенное (с OCR-фолбэком).\n"
+            "• Вкладка «Текст»: введите текст и нажмите Enter.\n"
+            "• «Изображения»: открыть / вставить / перетащить картинку или выделить область "
+            "экрана → распознавание (OCR) и перевод.\n"
+            "• «Файлы»: перевод документов TXT / DOCX / PDF с сохранением результата.\n"
+            "• Иврит переводится через Google (DeepL его не поддерживает).\n\n"
+            "Кнопки внизу: AA — размер шрифта, 🔊 — озвучить перевод, ⎘ — копировать перевод."
+        )
+        QMessageBox.information(self, "Справка — LingvoOS", text)
+
     # ------------------------------------------------------------------
     # Тема Catppuccin Mocha / Latte
     # ------------------------------------------------------------------
 
     def apply_theme(self, c: dict) -> None:
+        self._theme_c = c
         bg = c["bg"].name() if hasattr(c["bg"], "name") else c["bg"]
         self.setStyleSheet(f"""
             QWidget {{ background: {bg}; color: {c['text']}; }}
@@ -550,7 +621,7 @@ class TranslateWidget(QWidget):
 
             QTextEdit#dl_input, QTextEdit#dl_output {{
                 background: transparent; color: {c['text']};
-                border: none; font-size: 16px; line-height: 1.4;
+                border: none; font-size: {self._text_font_pt}px; line-height: 1.4;
             }}
 
             QPushButton#dl_icon_btn {{

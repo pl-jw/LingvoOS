@@ -24,6 +24,7 @@
   let statusEl = null;
   let isExpanded = false;
   let isTranscriptOpen = false;
+  let subtitlesEnabled = true;
 
   let currentSettings = {};
   let voicesList = {};
@@ -138,17 +139,42 @@
           <span>⏸</span> <span class="vo-ap-lbl">Автопауза</span>
         </button>
 
+        <button class="vo-btn vo-btn-subs active" title="Показать/скрыть субтитры поверх видео">
+          <span>💬 Субтитры</span>
+        </button>
+
+        <div class="vo-nav-group">
+          <button class="vo-btn vo-btn-nav vo-btn-font-down" title="Уменьшить шрифт перевода">A−</button>
+          <button class="vo-btn vo-btn-nav vo-btn-font-up" title="Увеличить шрифт перевода">A+</button>
+        </div>
+
+        <button class="vo-btn vo-btn-subsonly" title="Только субтитры: речь распознаётся и переводится, но голос не звучит — оригинал слышно как обычно">
+          <span>📝 Без голоса</span>
+        </button>
+
         <button class="vo-btn vo-btn-transcript" title="Открыть список всех субтитров">
           <span>📜 Стенограмма</span>
         </button>
 
-        <button class="vo-btn vo-btn-expand" title="Настройки голоса и громкости">⚙</button>
+        <button class="vo-btn vo-btn-expand" title="Голос озвучки, громкость перевода и оригинала, размер субтитров">
+          <span>⚙ Голос и громкость</span>
+        </button>
       </div>
 
       <div class="vo-panel-expanded" style="display:none">
         <div class="vo-setting">
           <label>Голос озвучки</label>
           <select class="vo-select vo-voice-select"></select>
+        </div>
+        <div class="vo-setting">
+          <label>Размер оригинала</label>
+          <input type="range" class="vo-range vo-orig-size" min="60" max="400" step="5" value="100">
+          <span class="vo-range-val vo-orig-size-val">100%</span>
+        </div>
+        <div class="vo-setting">
+          <label>Размер перевода</label>
+          <input type="range" class="vo-range vo-trans-size" min="60" max="400" step="5" value="100">
+          <span class="vo-range-val vo-trans-size-val">100%</span>
         </div>
         <div class="vo-setting">
           <label>Громкость перевода</label>
@@ -184,6 +210,11 @@
     const volTranslationVal = panelEl.querySelector(".vo-vol-translation-val");
     const volOriginalVal = panelEl.querySelector(".vo-vol-original-val");
     const voiceSelect = panelEl.querySelector(".vo-voice-select");
+    const origSizeSlider = panelEl.querySelector(".vo-orig-size");
+    const transSizeSlider = panelEl.querySelector(".vo-trans-size");
+    const origSizeVal = panelEl.querySelector(".vo-orig-size-val");
+    const transSizeVal = panelEl.querySelector(".vo-trans-size-val");
+    const btnSubs = panelEl.querySelector(".vo-btn-subs");
 
     btnToggle.addEventListener("click", () => {
       const api = window.__lingvoosVoiceoverAPI;
@@ -254,13 +285,77 @@
       saveVoiceoverSettings();
     });
 
+    origSizeSlider.addEventListener("input", () => {
+      currentSettings.voiceoverOrigScale = (parseInt(origSizeSlider.value, 10) || 100) / 100;
+      origSizeVal.textContent = `${origSizeSlider.value}%`;
+      applySubtitleScales();
+      saveVoiceoverSettings();
+    });
+
+    transSizeSlider.addEventListener("input", () => {
+      currentSettings.voiceoverTransScale = (parseInt(transSizeSlider.value, 10) || 100) / 100;
+      transSizeVal.textContent = `${transSizeSlider.value}%`;
+      applySubtitleScales();
+      saveVoiceoverSettings();
+    });
+
+    // A− / A+ — размер перевода в один клик, не раскрывая настроек. Ползунок
+    // двигается вместе (и сам держит границы 60–400 %), сохраняет он же.
+    const stepTransSize = (delta) => {
+      transSizeSlider.value = (parseInt(transSizeSlider.value, 10) || 100) + delta;
+      transSizeSlider.dispatchEvent(new Event("input"));
+    };
+    panelEl.querySelector(".vo-btn-font-down").addEventListener("click", () => stepTransSize(-20));
+    panelEl.querySelector(".vo-btn-font-up").addEventListener("click", () => stepTransSize(20));
+
+    btnSubs.addEventListener("click", () => {
+      subtitlesEnabled = !subtitlesEnabled;
+      currentSettings.voiceoverSubtitlesEnabled = subtitlesEnabled;
+      btnSubs.classList.toggle("active", subtitlesEnabled);
+      applySubtitlesVisibility();
+      saveVoiceoverSettings();
+    });
+
+    const btnSubsOnly = panelEl.querySelector(".vo-btn-subsonly");
+    btnSubsOnly.addEventListener("click", () => {
+      const enabled = !btnSubsOnly.classList.contains("active");
+      btnSubsOnly.classList.toggle("active", enabled);
+      currentSettings.voiceoverSubtitlesOnly = enabled;
+      // Переключаем «на ходу»: голос замолкает, оригиналу возвращается громкость
+      window.__lingvoosVoiceoverAPI?.setSubtitlesOnly?.(enabled);
+    });
+
     loadSettings().then((s) => {
       currentSettings = s;
+      btnSubsOnly.classList.toggle("active", !!s.voiceoverSubtitlesOnly);
       volTranslation.value = Math.round(s.voiceoverVolume * 100);
       volTranslationVal.textContent = `${volTranslation.value}%`;
       volOriginal.value = Math.round(s.voiceoverOriginalVolume * 100);
       volOriginalVal.textContent = `${volOriginal.value}%`;
+      origSizeSlider.value = Math.round((s.voiceoverOrigScale || 1) * 100);
+      origSizeVal.textContent = `${origSizeSlider.value}%`;
+      transSizeSlider.value = Math.round((s.voiceoverTransScale || 1) * 100);
+      transSizeVal.textContent = `${transSizeSlider.value}%`;
+      applySubtitleScales();
+      subtitlesEnabled = s.voiceoverSubtitlesEnabled !== false;
+      btnSubs.classList.toggle("active", subtitlesEnabled);
+      applySubtitlesVisibility();
     });
+  }
+
+  /**
+   * Масштаб шрифта субтитров — раздельно оригинал и перевод. Кастомные
+   * CSS-свойства наследуются в закрытый shadow DOM от host-элемента.
+   */
+  function applySubtitleScales() {
+    if (!overlayHost) return;
+    overlayHost.style.setProperty("--vo-sub-scale-orig", currentSettings.voiceoverOrigScale || 1);
+    overlayHost.style.setProperty("--vo-sub-scale-trans", currentSettings.voiceoverTransScale || 1);
+  }
+
+  /** Прячет/показывает блок субтитров, не трогая озвучку. */
+  function applySubtitlesVisibility() {
+    if (subtitleEl) subtitleEl.style.display = subtitlesEnabled ? "" : "none";
   }
 
   // ─── Интерактивный клик по словам субтитра ───────────────────
@@ -300,12 +395,12 @@
         wordPopupEl.innerHTML = `
           <div class="vo-wp-header">
             <b class="vo-wp-orig">${cleanWord}</b>
-            <span class="vo-wp-ipa">${ipaStr}</span>
+            <span class="vo-wp-ipa">${escapeHtml(ipaStr)}</span>
             <button class="vo-wp-tts" title="Озвучить слово">🔊</button>
             <button class="vo-wp-close">×</button>
           </div>
-          <div class="vo-wp-trans">${translated}</div>
-          <button class="vo-wp-add" data-word="${cleanWord}" data-trans="${translated}">
+          <div class="vo-wp-trans">${escapeHtml(translated)}</div>
+          <button class="vo-wp-add" data-word="${cleanWord}" data-trans="${escapeHtml(translated)}">
             + 📖 Сохранить в словарь LingvoOS
           </button>
         `;
@@ -396,10 +491,14 @@
   }
 
   function escapeHtml(str) {
+    // Кавычки тоже: функция используется внутри HTML-атрибутов (data-word="…"),
+    // а субтитры и ответы переводчика приходят извне.
     return (str || "")
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;");
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
   }
 
   async function loadSettings() {
@@ -462,6 +561,9 @@
         voiceoverVoice: currentSettings.voiceoverVoice || "",
         voiceoverVolume: currentSettings.voiceoverVolume,
         voiceoverOriginalVolume: currentSettings.voiceoverOriginalVolume,
+        voiceoverOrigScale: currentSettings.voiceoverOrigScale || 1,
+        voiceoverTransScale: currentSettings.voiceoverTransScale || 1,
+        voiceoverSubtitlesEnabled: currentSettings.voiceoverSubtitlesEnabled !== false,
       },
     }).catch(() => {});
   }
@@ -693,7 +795,7 @@
 
       .vo-sub-orig {
         color: #FFFFFF;
-        font-size: 20px;
+        font-size: calc(20px * var(--vo-sub-scale-orig, 1));
         font-weight: 600;
         margin-bottom: 4px;
         line-height: 1.4;
@@ -701,9 +803,10 @@
 
       .vo-sub-trans {
         color: #89B4FA;
-        font-size: 17px;
+        font-size: calc(17px * var(--vo-sub-scale-trans, 1));
         font-weight: 500;
         line-height: 1.3;
+        white-space: pre-line;   /* живые субтитры: каждое предложение с новой строки */
       }
 
       /* Интерактивные кликабельные слова */

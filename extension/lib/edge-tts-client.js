@@ -107,7 +107,7 @@ const EDGE_VOICES = {
 
 // Голос по умолчанию для каждого языка (язык перевода → voice name)
 const DEFAULT_VOICE_FOR_LANG = {
-  RU:      "ru-RU-DmitryNeural",
+  RU:      "ru-RU-SvetlanaNeural",   // Дмитрий: Microsoft отвечает «No audio received»
   "EN-GB": "en-GB-RyanNeural",
   "EN-US": "en-US-GuyNeural",
   EN:      "en-US-GuyNeural",
@@ -181,12 +181,41 @@ function ttsCacheSet(key, val) {
 
 // ─── Edge TTS WebSocket синтез ──────────────────────────────────────
 
-const EDGE_TTS_WS_URL =
-  "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1" +
-  "?TrustedClientToken=6A5AA1D4EAFF4E9FB37E23D68491D6F4" +
-  "&ConnectionId=";
-
+const EDGE_TTS_TRUSTED_TOKEN = "6A5AA1D4EAFF4E9FB37E23D68491D6F4";
+const EDGE_TTS_GEC_VERSION = "1-131.0.2903.112";
 const EDGE_TTS_TEXT_MAX = 900;
+
+/**
+ * Токен Sec-MS-GEC — обязателен с 2024 г., иначе Edge TTS молча рвёт соединение.
+ * SHA-256 от строки: (метка времени, округлённая до 5 минут, в 100-нс тиках
+ * Windows) + доверенный токен. Повторяет алгоритм edge-tts (drm.py). Важно
+ * считать в double (как Python float), а не в BigInt — иначе хеш не совпадёт.
+ */
+async function generateSecMsGec() {
+  const WIN_EPOCH = 11644473600; // секунды между 1601-01-01 и 1970-01-01
+  const S_TO_NS = 1e9;
+  let ticks = Date.now() / 1000; // unix-время, секунды
+  ticks += WIN_EPOCH;
+  ticks -= ticks % 300;          // округляем вниз до 5 минут
+  ticks *= S_TO_NS / 100;        // в интервалы по 100 нс (Windows file time)
+  const strToHash = `${ticks.toFixed(0)}${EDGE_TTS_TRUSTED_TOKEN}`;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(strToHash));
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("")
+    .toUpperCase();
+}
+
+async function buildEdgeWsUrl(connId) {
+  const gec = await generateSecMsGec();
+  return (
+    "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1" +
+    `?TrustedClientToken=${EDGE_TTS_TRUSTED_TOKEN}` +
+    `&Sec-MS-GEC=${gec}` +
+    `&Sec-MS-GEC-Version=${EDGE_TTS_GEC_VERSION}` +
+    `&ConnectionId=${connId}`
+  );
+}
 
 /**
  * Синтезирует речь через Edge TTS WebSocket.
@@ -267,11 +296,12 @@ function splitTextForTTS(text) {
 /**
  * Синтезирует один фрагмент через WebSocket.
  */
-function _synthesizeChunk(text, voice, rate, pitch, volume) {
+async function _synthesizeChunk(text, voice, rate, pitch, volume) {
+  const connId = generateRequestId();
+  const requestId = generateRequestId();
+  const wsUrl = await buildEdgeWsUrl(connId);
   return new Promise((resolve, reject) => {
-    const connId = generateRequestId();
-    const requestId = generateRequestId();
-    const ws = new WebSocket(EDGE_TTS_WS_URL + connId);
+    const ws = new WebSocket(wsUrl);
     ws.binaryType = "arraybuffer";
 
     const audioBuffers = [];

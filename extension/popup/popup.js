@@ -34,7 +34,6 @@ const LANGUAGES = [
 // ─── DOM ──────────────────────────────────────────────────────────
 
 const $ = (sel) => document.querySelector(sel);
-const $$ = (sel) => document.querySelectorAll(sel);
 
 const inputText = $("#input-text");
 const btnTranslate = $("#btn-translate");
@@ -61,10 +60,14 @@ const settingVoiceoverVol = $("#setting-voiceover-vol");
 const settingVoiceoverVolVal = $("#setting-voiceover-vol-val");
 const settingVoiceoverOrigVol = $("#setting-voiceover-orig-vol");
 const settingVoiceoverOrigVolVal = $("#setting-voiceover-orig-vol-val");
+const settingLiveAny = $("#setting-live-any");
+const settingLiveOnlyHe = $("#setting-live-only-he");
 const settingAzureKey = $("#setting-azure-key");
 const settingAzureRegion = $("#setting-azure-region");
 const settingAzureTranslatorKey = $("#setting-azure-translator-key");
 const settingAzureTranslatorRegion = $("#setting-azure-translator-region");
+const settingGeminiKey = $("#setting-gemini-key");
+const settingGeminiGlossary = $("#setting-gemini-glossary");
 
 // ─── Init ─────────────────────────────────────────────────────────
 
@@ -95,6 +98,8 @@ async function init() {
   settingVoiceoverVolVal.textContent = `${settingVoiceoverVol.value}%`;
   settingVoiceoverOrigVol.value = Math.round((currentSettings.voiceoverOriginalVolume ?? 0.15) * 100);
   settingVoiceoverOrigVolVal.textContent = `${settingVoiceoverOrigVol.value}%`;
+  settingLiveAny.checked = !!currentSettings.liveSubtitlesAnyVideo;
+  settingLiveOnlyHe.checked = currentSettings.liveOnlyHebrew !== false;
 
   settingVoiceoverVol.addEventListener("input", () => {
     settingVoiceoverVolVal.textContent = `${settingVoiceoverVol.value}%`;
@@ -107,6 +112,12 @@ async function init() {
   settingAzureRegion.value = currentSettings.azureSpeechRegion || "";
   settingAzureTranslatorKey.value = currentSettings.azureTranslatorKey || "";
   settingAzureTranslatorRegion.value = currentSettings.azureTranslatorRegion || "";
+  settingGeminiKey.value = currentSettings.geminiApiKey || "";
+  settingGeminiGlossary.value = currentSettings.geminiGlossary || "";
+
+  // Состояние локального сервера — лампочка в шапке
+  updateServerLamp();
+  setInterval(updateServerLamp, 10000);
 
   // Загружаем историю
   loadRecentHistory();
@@ -184,12 +195,63 @@ btnCopyResult.addEventListener("click", () => {
   }
 });
 
-btnTtsResult.addEventListener("click", () => {
-  if (lastTranslation && !lastTranslation.isError) {
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(lastTranslation.translatedText);
-    u.lang = langToTTSCode(lastTranslation.targetLang);
+// Качественные нейроголоса (те же, что в закадровом переводе)
+function langToNeuralVoice(code) {
+  const map = {
+    RU: "ru-RU-SvetlanaNeural",
+    "EN-GB": "en-GB-RyanNeural",
+    EN: "en-US-GuyNeural",
+    "EN-US": "en-US-GuyNeural",
+    DE: "de-DE-ConradNeural",
+    FR: "fr-FR-HenriNeural",
+    ES: "es-ES-AlvaroNeural",
+    HE: "he-IL-AvriNeural",
+  };
+  return map[code] || map[code?.split("-")[0]] || "ru-RU-SvetlanaNeural";
+}
+
+let ttsAudio = null;
+
+btnTtsResult.addEventListener("click", async () => {
+  if (!lastTranslation || lastTranslation.isError) return;
+
+  const text = lastTranslation.translatedText;
+  const lang = langToTTSCode(lastTranslation.targetLang);
+
+  // Останавливаем предыдущее воспроизведение
+  if (ttsAudio) { ttsAudio.pause(); ttsAudio = null; }
+  speechSynthesis.cancel();
+
+  btnTtsResult.textContent = "⏳";
+  try {
+    // Полная цепочка озвучки в background: локальный сервер (нейроголос) →
+    // системный голос Chrome → Azure. Возвращает MP3 в base64.
+    const res = await chrome.runtime.sendMessage({
+      action: "synthesizeSpeech",
+      text,
+      voice: langToNeuralVoice(lastTranslation.targetLang),
+      lang,
+      rate: 0,
+      volume: 100,
+      playNow: true,
+    });
+
+    if (res?.ok && res.audio) {
+      ttsAudio = new Audio(`data:audio/mpeg;base64,${res.audio}`);
+      await ttsAudio.play();
+    } else if (res?.fallback !== "chrome-tts") {
+      // Ничего не сработало — последний рубеж: встроенный голос браузера
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = lang;
+      speechSynthesis.speak(u);
+    }
+  } catch (err) {
+    console.warn("[LingvoOS] Озвучка не удалась:", err);
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = lang;
     speechSynthesis.speak(u);
+  } finally {
+    btnTtsResult.textContent = "▶";
   }
 });
 
@@ -207,6 +269,32 @@ btnDictResult.addEventListener("click", async () => {
   btnDictResult.textContent = "✓";
   setTimeout(() => (btnDictResult.textContent = "📖"), 1200);
 });
+
+// ─── Лампочка локального сервера LingvoOS ──────────────────────────
+// Зелёная — приложение запущено: доступны локальный перевод (без лимитов) и
+// качественная озвучка. Красная — не запущено: работают только интернет-движки.
+
+async function updateServerLamp() {
+  const lamp = document.getElementById("server-lamp");
+  if (!lamp) return;
+
+  const dotText = lamp.querySelector(".lamp-text");
+  let alive = false;
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 1500);
+    const resp = await fetch("http://127.0.0.1:8765/health", { signal: ctrl.signal });
+    clearTimeout(timer);
+    alive = resp.ok;
+  } catch { alive = false; }
+
+  lamp.classList.remove("lamp-unknown", "lamp-on", "lamp-off");
+  lamp.classList.add(alive ? "lamp-on" : "lamp-off");
+  dotText.textContent = alive ? "сервер" : "нет сервера";
+  lamp.title = alive
+    ? "Сервер LingvoOS работает: доступен локальный перевод без лимитов и качественная озвучка"
+    : "Сервер LingvoOS не запущен: перевод только через интернет. Запустите приложение LingvoOS";
+}
 
 function langToTTSCode(code) {
   const map = {
@@ -362,10 +450,14 @@ btnSaveSettings.addEventListener("click", async () => {
     voiceoverVoice: settingVoiceoverVoice.value || "",
     voiceoverVolume: settingVoiceoverVol.value / 100,
     voiceoverOriginalVolume: settingVoiceoverOrigVol.value / 100,
+    liveSubtitlesAnyVideo: settingLiveAny.checked,
+    liveOnlyHebrew: settingLiveOnlyHe.checked,
     azureSpeechKey: settingAzureKey.value.trim(),
     azureSpeechRegion: settingAzureRegion.value.trim(),
     azureTranslatorKey: settingAzureTranslatorKey.value.trim(),
     azureTranslatorRegion: settingAzureTranslatorRegion.value.trim(),
+    geminiApiKey: settingGeminiKey.value.trim(),
+    geminiGlossary: settingGeminiGlossary.value,
   };
   currentSettings = await chrome.runtime.sendMessage({
     action: "updateSettings",

@@ -61,7 +61,7 @@ def _build_ico(entries: list[tuple[int, bytes]]) -> bytes:
 
 
 def main() -> None:
-    app = QApplication.instance() or QApplication(sys.argv)
+    _app = QApplication.instance() or QApplication(sys.argv)  # держим живым: QPainter требует QApplication
     sizes = [16, 32, 48, 64, 128, 256]
     entries = [(s, _make_png_bytes(s)) for s in sizes]
     ico_data = _build_ico(entries)

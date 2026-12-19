@@ -7,6 +7,8 @@
  *
  * chrome.storage.sync  — настройки (синхронизируются между устройствами)
  * chrome.storage.local — данные (история, словарь, прогресс, статистика)
+ *                        и API-ключи: sync отправляет содержимое на серверы
+ *                        Google и на все устройства профиля — секретам там не место
  */
 
 // ─── Настройки по умолчанию ─────────────────────────────────────────
@@ -24,10 +26,25 @@ const DEFAULT_SETTINGS = {
   voiceoverVolume: 0.85,       // громкость перевода (0–1)
   voiceoverOriginalVolume: 0.15, // громкость оригинала при озвучке (0–1)
   voiceoverSpeed: 0,           // коррекция скорости TTS (−50..+100 %)
+  voiceoverOrigScale: 1,       // масштаб шрифта субтитра-оригинала (0.6–4)
+  voiceoverTransScale: 1,      // масштаб шрифта субтитра-перевода (0.6–4)
+  voiceoverSubtitlesEnabled: true, // показывать субтитры поверх видео
+  // Режим «только субтитры»: распознаём речь и показываем субтитры, но НЕ озвучиваем
+  // и НЕ приглушаем оригинал — смотришь видео как есть и читаешь перевод.
+  voiceoverSubtitlesOnly: false,
+  // Живые субтитры (звук видео → Google, только текст) и на обычной записи, не только
+  // на прямой трансляции — чтобы проверить их, не дожидаясь трансляции.
+  liveSubtitlesAnyVideo: false,
+  // Живые субтитры: речь не на иврите (английский ведущих) не показывать
+  liveOnlyHebrew: true,
   // Платный fallback TTS — Azure AI Speech (тот же каталог голосов, что и Edge TTS,
   // но по официальному API с ключом). Используется, если Edge TTS недоступен.
   azureSpeechKey: "",
   azureSpeechRegion: "",       // напр. "westeurope"
+  // Запасной переводчик — Google Gemini (бесплатный ключ без карты, лучший для
+  // иврита, понимает глоссарий). Порядок: DeepL → Gemini → Azure. Ключ: https://aistudio.google.com/apikey
+  geminiApiKey: "",
+  geminiGlossary: "",          // необязательный глоссарий, напр. «יהוה — Иегова» (по строке на правило)
   // Платный fallback перевода — Azure Translator (2М симв./мес бесплатно).
   // Используется, если у DeepL закончилась квота или ключ не задан.
   azureTranslatorKey: "",
@@ -63,15 +80,47 @@ const THEMES = [
   { id: "auto",  label: "Авто (как в системе)" },
 ];
 
-// ─── Settings (chrome.storage.sync) ─────────────────────────────────
+// ─── Settings: обычные — sync, API-ключи — local ────────────────────
+
+const SECRET_KEYS = ["deeplApiKey", "geminiApiKey", "azureSpeechKey", "azureTranslatorKey"];
+
+function splitSecrets(settings) {
+  const secrets = {};
+  const rest = { ...settings };
+  for (const k of SECRET_KEYS) {
+    secrets[k] = rest[k] || "";
+    delete rest[k];
+  }
+  return { secrets, rest };
+}
 
 async function getSettings() {
-  const data = await chrome.storage.sync.get("settings");
-  return { ...DEFAULT_SETTINGS, ...(data.settings || {}) };
+  const [syncData, localData] = await Promise.all([
+    chrome.storage.sync.get("settings"),
+    chrome.storage.local.get("secrets"),
+  ]);
+  const { secrets: leaked, rest: synced } = splitSecrets(syncData.settings || {});
+  const secrets = { ...(localData.secrets || {}) };
+
+  // Миграция со старых версий, где ключи лежали в sync: переносим в local и
+  // стираем из sync — иначе они продолжат уходить в аккаунт Google.
+  const toMigrate = SECRET_KEYS.filter((k) => leaked[k]);
+  if (toMigrate.length > 0) {
+    for (const k of toMigrate) secrets[k] = leaked[k];
+    await Promise.all([
+      chrome.storage.local.set({ secrets }),
+      chrome.storage.sync.set({ settings: synced }),
+    ]);
+  }
+  return { ...DEFAULT_SETTINGS, ...synced, ...secrets };
 }
 
 async function saveSettings(settings) {
-  await chrome.storage.sync.set({ settings });
+  const { secrets, rest } = splitSecrets(settings);
+  await Promise.all([
+    chrome.storage.sync.set({ settings: rest }),
+    chrome.storage.local.set({ secrets }),
+  ]);
 }
 
 async function updateSettings(patch) {

@@ -39,3 +39,6 @@ Thumbs.db
 
 # Audio cache
 resources/audio_cache/
+
+# Локальные отчёты аудита безопасности
+.gstack/

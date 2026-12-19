@@ -10,10 +10,10 @@ from __future__ import annotations
 import random
 from typing import Optional
 
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QStackedWidget, QFrame, QLineEdit, QProgressBar, QSizePolicy,
+    QStackedWidget, QLineEdit, QProgressBar,
 )
 
 from src.core.dictionary import Dictionary, DictionaryEntry

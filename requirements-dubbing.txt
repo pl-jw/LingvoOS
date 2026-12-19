@@ -6,3 +6,6 @@ faster-whisper>=1.0.0
 pyannote.audio>=3.3.0
 yt-dlp>=2025.1.1
 deep-translator>=1.11.0
+# Локальный офлайн-переводчик (последний рубеж, когда квоты DeepL/Gemini исчерпаны).
+# Тяжёлый (ctranslate2/stanza) — в exe НЕ входит: exe зовёт /translate у локального сервера.
+argostranslate>=1.11.0

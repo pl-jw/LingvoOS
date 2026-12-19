@@ -10,6 +10,7 @@ from pathlib import Path
 
 from loguru import logger
 
+from tools.dubbing.auto import whisper_prompt
 from tools.dubbing.project import DubbingProject
 
 MODELS = {
@@ -41,7 +42,7 @@ def transcribe_audio(project: DubbingProject, device: str = "cuda") -> list[dict
     logger.info(f"Загружаю модель {model_name} ({device})…")
     model = WhisperModel(model_name, device=device, compute_type=compute_type)
 
-    initial_prompt = project.read_glossary() or None
+    initial_prompt = whisper_prompt(project.read_glossary()) or None
     if initial_prompt:
         logger.info("Глоссарий подключён как подсказка распознаванию")
 
@@ -55,7 +56,7 @@ def transcribe_audio(project: DubbingProject, device: str = "cuda") -> list[dict
 
     segments = []
     for seg in raw_segments:
-        text = seg.text.strip()
+        text = " ".join(seg.text.split())
         if not text:
             continue
         segments.append(

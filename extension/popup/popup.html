@@ -12,6 +12,10 @@
     <div class="header">
       <span class="logo">L</span>
       <span class="title">LingvoOS</span>
+      <span id="server-lamp" class="server-lamp lamp-unknown" title="Проверяю локальный сервер…">
+        <span class="lamp-dot"></span>
+        <span class="lamp-text">проверяю…</span>
+      </span>
     </div>
 
     <!-- Quick translate -->
@@ -100,6 +104,29 @@
         Громкость оригинала (при озвучке)
         <input type="range" id="setting-voiceover-orig-vol" min="0" max="100" value="15">
         <span id="setting-voiceover-orig-vol-val" class="range-val">15%</span>
+      </label>
+
+      <label class="setting-label checkbox-label">
+        <input type="checkbox" id="setting-live-any">
+        Живые субтитры для любого видео (без голоса)
+      </label>
+
+      <label class="setting-label checkbox-label">
+        <input type="checkbox" id="setting-live-only-he">
+        Живые субтитры: переводить только иврит
+      </label>
+
+      <div class="settings-separator"></div>
+      <div class="settings-subtitle">🔮 Запасной переводчик Gemini (бесплатно)</div>
+
+      <label class="setting-label">
+        Gemini API ключ (лучший для иврита)
+        <input type="password" id="setting-gemini-key" placeholder="AIza… — бесплатно на aistudio.google.com">
+      </label>
+
+      <label class="setting-label">
+        Глоссарий Gemini (необязательно)
+        <textarea id="setting-gemini-glossary" rows="3" placeholder="По строке на правило, напр.:&#10;יהוה — Иегова&#10;ישוע — Иисус"></textarea>
       </label>
 
       <div class="settings-separator"></div>

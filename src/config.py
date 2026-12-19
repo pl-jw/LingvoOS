@@ -51,8 +51,9 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    deepl_api_key: str = Field(default="", description="DeepL API ключ")
-    log_level:     str = Field(default="INFO")
+    deepl_api_key:  str = Field(default="", description="DeepL API ключ (основной переводчик)")
+    gemini_api_key: str = Field(default="", description="Google Gemini API ключ (запасной, лучший для иврита)")
+    log_level:      str = Field(default="INFO")
     hotkey:        str = Field(default="ctrl+shift+q")
 
     # Пути (вычисляются из корня проекта)

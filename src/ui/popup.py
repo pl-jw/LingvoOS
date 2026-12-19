@@ -293,12 +293,22 @@ class TranslationPopup(QWidget):
         self._update_scroll_max_height()
 
     def _update_scroll_max_height(self) -> None:
-        """Растягивает scroll area, заполняя пространство между верхней и нижней строками."""
-        top_h    = self._label_original.sizeHint().height()
-        bottom_h = max(self._label_ipa.sizeHint().height(), 28)
-        fixed    = 60   # поля + отступы + разделители
-        available = self.height() - top_h - bottom_h - fixed
-        self._scroll_area.setMaximumHeight(max(60, available))
+        """Делит вертикаль между оригиналом и переводом: оба прокручиваются и
+        растут при изменении размера окна. Оригинал берёт по содержимому, но не
+        больше ~45% высоты; остальное отдаётся переводу."""
+        bottom_h  = max(self._label_ipa.sizeHint().height(), 28)
+        fixed     = 78   # поля + разделители + строка кнопок + отступы
+        available = max(90, self.height() - bottom_h - fixed)
+
+        vp_w = self._orig_scroll.viewport().width() or self.width()
+        if vp_w > 0 and self._label_original.hasHeightForWidth():
+            orig_need = self._label_original.heightForWidth(vp_w)
+        else:
+            orig_need = self._label_original.sizeHint().height()
+        orig_max = max(24, min(orig_need + 8, int(available * 0.45)))
+
+        self._orig_scroll.setMaximumHeight(orig_max)
+        self._scroll_area.setMaximumHeight(max(48, available - orig_max))
 
     # ------------------------------------------------------------------
     # Построение UI (без стилей — стили задаются в _apply_styles)
@@ -321,7 +331,19 @@ class TranslationPopup(QWidget):
 
         self._label_original = QLabel("—")
         self._label_original.setWordWrap(True)
-        top_row.addWidget(self._label_original, stretch=1)
+        self._label_original.setAlignment(
+            Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft
+        )
+        self._orig_scroll = QScrollArea()
+        self._orig_scroll.setWidget(self._label_original)
+        self._orig_scroll.setWidgetResizable(True)
+        self._orig_scroll.setMaximumHeight(120)
+        self._orig_scroll.setMinimumHeight(24)
+        self._orig_scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self._orig_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        top_row.addWidget(self._orig_scroll, stretch=1)
 
         self._btn_pin = QPushButton("○")
         self._btn_pin.setFixedSize(22, 22)
@@ -567,11 +589,14 @@ class TranslationPopup(QWidget):
         )
         for sep in self._separators:
             sep.setStyleSheet(sep_style)
-        self._scroll_area.setStyleSheet(
-            "QScrollArea { background: transparent; border: none; }"
-        )
-        self._scroll_area.viewport().setStyleSheet("background: transparent;")
-        self._scroll_area.verticalScrollBar().setStyleSheet(f"""
+        self._style_scroll(self._scroll_area, c)
+        self._style_scroll(self._orig_scroll, c)
+
+    def _style_scroll(self, area: QScrollArea, c: dict) -> None:
+        """Прозрачный фон + тонкий скроллбар — общий вид для оригинала и перевода."""
+        area.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        area.viewport().setStyleSheet("background: transparent;")
+        area.verticalScrollBar().setStyleSheet(f"""
             QScrollBar:vertical {{
                 background: transparent; width: 6px; margin: 0;
             }}
@@ -602,8 +627,8 @@ class TranslationPopup(QWidget):
         if not self._pinned:
             self._user_resized = False   # новый запрос — сбрасываем ручной resize
         self._loading_word = loading_word
-        preview = original if len(original) <= 120 else original[:117] + "…"
-        self._label_original.setText(preview)
+        self._label_original.setText(original)
+        self._orig_scroll.verticalScrollBar().setValue(0)
         self._label_translated.setText(loading_word)
         self._label_ipa.setVisible(False)
         self._btn_play_src.setVisible(False)
@@ -639,8 +664,8 @@ class TranslationPopup(QWidget):
         """Показывает готовый перевод, останавливает анимацию."""
         self._loading_timer.stop()
 
-        preview = original if len(original) <= 120 else original[:117] + "…"
-        self._label_original.setText(preview)
+        self._label_original.setText(original)
+        self._orig_scroll.verticalScrollBar().setValue(0)
         self._label_translated.setText(translated)
 
         if ipa:

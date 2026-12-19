@@ -5,7 +5,6 @@ original.wav — без пережатия, для финального свед
 asr.wav — 16 кГц моно, вход для распознавания речи.
 """
 import subprocess
-from pathlib import Path
 
 from loguru import logger
 

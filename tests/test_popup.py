@@ -64,12 +64,11 @@ def test_start_loading_sets_original_text(popup: TranslationPopup) -> None:
     assert popup._label_original.text() == "hello world"
 
 
-def test_start_loading_truncates_long_text(popup: TranslationPopup) -> None:
-    """Тексты длиннее 120 символов обрезаются с «…»."""
+def test_start_loading_keeps_full_long_text(popup: TranslationPopup) -> None:
+    """Длинный оригинал показывается целиком — прокрутка в scroll area, без обрезки."""
     long_text = "a" * 150
     popup.start_loading(long_text)
-    assert len(popup._label_original.text()) <= 121
-    assert popup._label_original.text().endswith("…")
+    assert popup._label_original.text() == long_text
 
 
 def test_start_loading_starts_timer(popup: TranslationPopup) -> None:

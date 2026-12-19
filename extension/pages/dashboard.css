@@ -247,20 +247,6 @@ body {
   color: var(--bg);
 }
 
-.btn-small {
-  background: var(--surface);
-  color: var(--text);
-  border: none;
-  border-radius: 6px;
-  padding: 4px 10px;
-  font-size: 12px;
-  cursor: pointer;
-  transition: background 0.15s;
-  font-family: inherit;
-}
-
-.btn-small:hover { background: var(--hover); }
-
 .empty-state {
   color: var(--subtext);
   text-align: center;
@@ -592,9 +578,3 @@ body {
 .stat-bar-fill.color-peach  { background: var(--peach); }
 .stat-bar-fill.color-mauve  { background: var(--mauve); }
 .stat-bar-fill.color-red    { background: var(--red); }
-
-.stat-bar-count {
-  color: var(--subtext);
-  font-size: 12px;
-  width: 50px;
-}

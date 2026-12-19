@@ -1,20 +1,24 @@
 {
   "manifest_version": 3,
   "name": "LingvoOS",
-  "version": "1.0.0",
+  "version": "1.19.0",
   "description": "AI-помощник для перевода и изучения языков. Выделите текст → мгновенный перевод с IPA и озвучкой.",
   "default_locale": "ru",
 
   "permissions": [
     "activeTab",
     "contextMenus",
-    "storage"
+    "storage",
+    "tts"
   ],
 
   "host_permissions": [
     "https://api-free.deepl.com/*",
     "https://api.deepl.com/*",
+    "https://generativelanguage.googleapis.com/*",
+    "https://translate.googleapis.com/*",
     "https://api.datamuse.com/*",
+    "https://api.dictionaryapi.dev/*",
     "wss://speech.platform.bing.com/*",
     "https://*.tts.speech.microsoft.com/*",
     "https://api.cognitive.microsofttranslator.com/*",
@@ -30,6 +34,7 @@
     {
       "matches": ["<all_urls>"],
       "js": [
+        "lib/live-text.js",
         "voiceover.js",
         "voiceover-overlay.js",
         "live-captions.js",

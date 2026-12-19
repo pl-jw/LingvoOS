@@ -50,8 +50,10 @@ TTS_VOICES: list[tuple[str, str]] = [
 ]
 
 # Голос для озвучки ПЕРЕВОДА — по коду целевого языка.
+# Русский — Светлана: на Дмитрия и Дарью Microsoft сейчас отвечает «No audio
+# received» (проверено 2026-11-25), и кнопка озвучки перевода не появлялась.
 LANG_VOICES: dict[str, str] = {
-    "RU":    "ru-RU-DmitryNeural",
+    "RU":    "ru-RU-SvetlanaNeural",
     "EN-US": "en-US-GuyNeural",
     "EN-GB": "en-GB-RyanNeural",
     "EN":    "en-US-GuyNeural",
@@ -148,7 +150,7 @@ HOTKEYS: list[tuple[str, str]] = [
 ]
 
 SRC_VOICES: dict[str, str] = {
-    "RU": "ru-RU-DmitryNeural",
+    "RU": "ru-RU-SvetlanaNeural",
     "DE": "de-DE-ConradNeural",
     "FR": "fr-FR-HenriNeural",
     "ES": "es-ES-AlvaroNeural",
@@ -202,6 +204,8 @@ class AppSettings:
     tts_voice:   str = "en-US-GuyNeural"
     theme:       str = "dark"
     hotkey:      str = "ctrl+shift+q"
+    # Движок перевода: "auto" (DeepL→Gemini→Google) | "deepl" | "gemini" | "google"
+    translation_engine: str = "auto"
     # Шрифт исходного текста
     orig_font_family: str  = ""
     orig_font_size:   int  = 13

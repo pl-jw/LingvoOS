@@ -38,6 +38,20 @@ _STAR_W = 28   # ширина колонки со звездой в делега
 # Делегат подсветки совпадений поиска + звезда избранного
 # ---------------------------------------------------------------------------
 
+_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _csv_safe(value: str) -> str:
+    """Защита от формульной инъекции в CSV.
+
+    Excel и LibreOffice выполняют ячейку, начинающуюся с = + - @, как формулу,
+    а текст в истории приходит с чужих веб-страниц. Апостроф в начале
+    заставляет табличный процессор показать значение как текст."""
+    if value and value.startswith(_CSV_FORMULA_PREFIXES):
+        return "'" + value
+    return value
+
+
 class _HighlightDelegate(QStyledItemDelegate):
     """Рисует текст item с HTML-подсветкой совпадений и звездой избранного."""
 
@@ -549,7 +563,10 @@ class _HistoryWidget(QWidget):
             writer = csv.writer(f)
             writer.writerow(["original", "translated", "source_lang", "target_lang"])
             for e in entries:
-                writer.writerow([e.original, e.translated, e.source_lang, e.target_lang])
+                writer.writerow([
+                    _csv_safe(e.original), _csv_safe(e.translated),
+                    e.source_lang, e.target_lang,
+                ])
 
     @staticmethod
     def _export_txt(path: str, entries: list) -> None:

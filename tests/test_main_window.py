@@ -26,11 +26,20 @@ def _make_window(qapp) -> MainWindow:
 # MainWindow — структура
 # ------------------------------------------------------------------
 
-def test_five_tabs_exist(qapp):
+def test_eight_tabs_exist(qapp):
     w = _make_window(qapp)
     tabs = w.findChild(QTabWidget)
     assert tabs is not None
-    assert tabs.count() == 5
+    assert tabs.count() == 8
+
+
+def test_closing_window_stops_live_translation(qapp, monkeypatch):
+    w = _make_window(qapp)
+    stopped = []
+    monkeypatch.setattr(w._live_widget, "stop", lambda: stopped.append(True))
+    monkeypatch.setattr(w._app_settings, "save", lambda: None)
+    w.close()
+    assert stopped == [True]
 
 
 def test_tab_labels(qapp):
@@ -38,6 +47,8 @@ def test_tab_labels(qapp):
     tabs = w.findChild(QTabWidget)
     labels = [tabs.tabText(i) for i in range(tabs.count())]
     assert "文A Текст" in labels
+    assert "🖼 Изображения" in labels
+    assert "🎙 Живой перевод" in labels
     assert "📖 Словарь" in labels
     assert "🎓 Академия" in labels
     assert "📜 История" in labels
