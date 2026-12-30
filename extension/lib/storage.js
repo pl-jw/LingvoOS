@@ -29,6 +29,10 @@ const DEFAULT_SETTINGS = {
   voiceoverOrigScale: 1,       // масштаб шрифта субтитра-оригинала (0.6–4)
   voiceoverTransScale: 1,      // масштаб шрифта субтитра-перевода (0.6–4)
   voiceoverSubtitlesEnabled: true, // показывать субтитры поверх видео
+  voiceoverShowOriginal: false, // строка оригинала над переводом (иначе только русский)
+  voiceoverSubPos: null,       // место окна субтитров {x, y, fromTop} в долях видео; null — по центру внизу
+  voiceoverPanelPos: null,     // место меню, так же; null — в правом нижнем углу видео
+  voiceoverPanelCollapsed: false, // меню свёрнуто в кнопку «☰ Меню»
   // Режим «только субтитры»: распознаём речь и показываем субтитры, но НЕ озвучиваем
   // и НЕ приглушаем оригинал — смотришь видео как есть и читаешь перевод.
   voiceoverSubtitlesOnly: false,

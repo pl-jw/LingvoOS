@@ -22,6 +22,8 @@
   let wordPopupEl = null;
   let transcriptSideEl = null;
   let statusEl = null;
+  let overlayVideo = null;
+  let hostObserver = null;
   let isExpanded = false;
   let isTranscriptOpen = false;
   let subtitlesEnabled = true;
@@ -75,6 +77,8 @@
       <div class="vo-sub-trans"></div>
     `;
     overlayShadow.appendChild(subtitleEl);
+    applySubtitlePosition();
+    applyOriginalVisibility();
 
     // 3. Попап кликнутого слова (словарная карточка прямо поверх субтитра)
     wordPopupEl = document.createElement("div");
@@ -102,11 +106,40 @@
 
     setupPanelEvents(videoEl);
     setupWordInteraction(videoEl);
+    setupDragging();
     setupTranscriptEvents(videoEl);
     loadVoices();
+
+    overlayVideo = videoEl;
+    fitHostToVideo();
+    hostObserver = new ResizeObserver(fitHostToVideo);
+    hostObserver.observe(videoEl);
+    if (overlayHost.parentElement) hostObserver.observe(overlayHost.parentElement);
+  }
+
+  /**
+   * Рамка оверлея — по самому видео, а не по обёртке плеера: обёртка бывает
+   * короче видео (stream.jw.org), и панель «внизу обёртки» висела посреди кадра.
+   * Размер видео меняется (окно, весь экран) — рамку пересчитывает ResizeObserver.
+   */
+  function fitHostToVideo() {
+    if (!overlayHost || !overlayVideo) return;
+    const parent = overlayHost.parentElement;
+    const video = overlayVideo.getBoundingClientRect();
+    if (!parent || !video.width || !video.height) return;   // видео ещё не разложено — рамка во всю обёртку
+    const box = window.LingvoSubPos.hostBox(video, parent.getBoundingClientRect(), parent);
+    Object.assign(overlayHost.style, {
+      left: `${box.left}px`,
+      top: `${box.top}px`,
+      width: `${box.width}px`,
+      height: `${box.height}px`,
+    });
   }
 
   function removeOverlay() {
+    if (hostObserver) hostObserver.disconnect();
+    hostObserver = null;
+    overlayVideo = null;
     if (overlayHost) {
       overlayHost.remove();
       overlayHost = null;
@@ -124,6 +157,8 @@
   function buildPanelHTML() {
     return `
       <div class="vo-panel-row vo-panel-main">
+        <span class="vo-grip" title="Перетащить меню. Двойной щелчок — вернуть в правый нижний угол">⠿</span>
+
         <button class="vo-btn vo-btn-toggle" title="Включить/выключить закадровый перевод">
           <span class="vo-icon">🎙</span>
           <span class="vo-label">Перевод</span>
@@ -159,6 +194,8 @@
         <button class="vo-btn vo-btn-expand" title="Голос озвучки, громкость перевода и оригинала, размер субтитров">
           <span>⚙ Голос и громкость</span>
         </button>
+
+        <button class="vo-btn vo-btn-collapse" title="Скрыть меню">✕</button>
       </div>
 
       <div class="vo-panel-expanded" style="display:none">
@@ -166,6 +203,9 @@
           <label>Голос озвучки</label>
           <select class="vo-select vo-voice-select"></select>
         </div>
+        <label class="vo-check">
+          <input type="checkbox" class="vo-show-orig"> Показывать оригинал над переводом
+        </label>
         <div class="vo-setting">
           <label>Размер оригинала</label>
           <input type="range" class="vo-range vo-orig-size" min="60" max="400" step="5" value="100">
@@ -316,6 +356,28 @@
       saveVoiceoverSettings();
     });
 
+    const showOrigBox = panelEl.querySelector(".vo-show-orig");
+    showOrigBox.addEventListener("change", () => {
+      currentSettings.voiceoverShowOriginal = showOrigBox.checked;
+      applyOriginalVisibility();
+      saveVoiceoverSettings();
+    });
+
+    // ✕ сворачивает меню в кнопку «☰ Меню» на том же месте, она разворачивает обратно
+    const btnCollapse = panelEl.querySelector(".vo-btn-collapse");
+    const applyCollapsed = () => {
+      const collapsed = currentSettings.voiceoverPanelCollapsed === true;
+      panelEl.classList.toggle("collapsed", collapsed);
+      btnCollapse.textContent = collapsed ? "☰ Меню" : "✕";
+      btnCollapse.title = collapsed ? "Показать меню" : "Скрыть меню";
+    };
+    btnCollapse.addEventListener("click", () => {
+      currentSettings.voiceoverPanelCollapsed = currentSettings.voiceoverPanelCollapsed !== true;
+      applyCollapsed();
+      saveVoiceoverSettings();
+    });
+    applyCollapsed();
+
     const btnSubsOnly = panelEl.querySelector(".vo-btn-subsonly");
     btnSubsOnly.addEventListener("click", () => {
       const enabled = !btnSubsOnly.classList.contains("active");
@@ -340,6 +402,11 @@
       subtitlesEnabled = s.voiceoverSubtitlesEnabled !== false;
       btnSubs.classList.toggle("active", subtitlesEnabled);
       applySubtitlesVisibility();
+      showOrigBox.checked = s.voiceoverShowOriginal === true;
+      applyOriginalVisibility();
+      applySubtitlePosition();
+      applyCollapsed();
+      applyPanelPosition();
     });
   }
 
@@ -356,6 +423,104 @@
   /** Прячет/показывает блок субтитров, не трогая озвучку. */
   function applySubtitlesVisibility() {
     if (subtitleEl) subtitleEl.style.display = subtitlesEnabled ? "" : "none";
+  }
+
+  /** Строка оригинала над переводом — по умолчанию скрыта, на экране только русский. */
+  function applyOriginalVisibility() {
+    if (subtitleEl) subtitleEl.classList.toggle("no-orig", currentSettings.voiceoverShowOriginal !== true);
+  }
+
+  /** Ставит окно субтитров на запомненное место (без него — по центру внизу). */
+  function applySubtitlePosition() {
+    if (subtitleEl) Object.assign(subtitleEl.style, window.LingvoSubPos.toStyle(currentSettings.voiceoverSubPos));
+  }
+
+  /** Ставит меню на запомненное место (без него — в правый нижний угол видео). */
+  function applyPanelPosition() {
+    if (!panelEl) return;
+    const pos = currentSettings.voiceoverPanelPos;
+    if (!pos) {
+      Object.assign(panelEl.style, { left: "", top: "", bottom: "", right: "", width: "", maxWidth: "", transform: "" });
+      return;
+    }
+    const { left, top, bottom, maxWidth } = window.LingvoSubPos.toStyle(pos);
+    Object.assign(panelEl.style, {
+      left, top, bottom, maxWidth,
+      right: "auto",
+      width: "max-content",   // без этого при left:… меню сжимается до места справа от себя
+      transform: "translateX(-50%)",
+    });
+  }
+
+  // ─── Перетаскивание окна субтитров и меню ────────────────────
+  // Окно тянут за любое место, меню — за ручку ⠿. Место запоминается.
+  // Двойной щелчок по окну или по ручке возвращает обычное место.
+
+  const DRAG_THRESHOLD_PX = 4;   // сдвиг меньше — это щелчок, а не перетаскивание
+
+  function setupDragging() {
+    makeDraggable(subtitleEl, "voiceoverSubPos", applySubtitlePosition, () => true);
+    makeDraggable(panelEl, "voiceoverPanelPos", applyPanelPosition, (e) => !!e.target.closest(".vo-grip"));
+  }
+
+  function makeDraggable(el, settingKey, applyPosition, canGrab) {
+    const P = window.LingvoSubPos;
+    let drag = null;
+    let suppressClick = false;
+
+    el.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || !canGrab(e)) return;
+      const r = el.getBoundingClientRect();
+      drag = {
+        id: e.pointerId,
+        x: e.clientX,
+        y: e.clientY,
+        box: { left: r.left, top: r.top, width: r.width, height: r.height },
+        host: overlayHost.getBoundingClientRect(),   // за время перетаскивания видео не двигается
+        moved: false,
+      };
+    });
+
+    el.addEventListener("pointermove", (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.x;
+      const dy = e.clientY - drag.y;
+      if (!drag.moved) {
+        if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
+        drag.moved = true;
+        el.setPointerCapture(e.pointerId);
+        el.classList.add("dragging");
+      }
+      const box = P.clampBox({ ...drag.box, left: drag.box.left + dx, top: drag.box.top + dy }, drag.host);
+      currentSettings[settingKey] = P.fromBox(box, drag.host);
+      applyPosition();
+    });
+
+    const finish = (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const moved = drag.moved;
+      drag = null;
+      if (!moved) return;
+      el.classList.remove("dragging");
+      suppressClick = true;
+      setTimeout(() => { suppressClick = false; }, 0);   // щелчка может и не быть
+      saveVoiceoverSettings();
+    };
+    el.addEventListener("pointerup", finish);
+    el.addEventListener("pointercancel", finish);
+
+    // Отпущенная после перетаскивания кнопка — не щелчок: ни по слову, ни по плееру
+    el.addEventListener("click", (e) => {
+      if (suppressClick) e.stopImmediatePropagation();
+    }, true);
+
+    el.addEventListener("dblclick", (e) => {
+      if (!canGrab(e) || e.target.closest(".lr-word")) return;
+      e.stopPropagation();   // двойной щелчок по плееру разворачивает его во весь экран
+      currentSettings[settingKey] = null;
+      applyPosition();
+      saveVoiceoverSettings();
+    });
   }
 
   // ─── Интерактивный клик по словам субтитра ───────────────────
@@ -564,6 +729,10 @@
         voiceoverOrigScale: currentSettings.voiceoverOrigScale || 1,
         voiceoverTransScale: currentSettings.voiceoverTransScale || 1,
         voiceoverSubtitlesEnabled: currentSettings.voiceoverSubtitlesEnabled !== false,
+        voiceoverShowOriginal: currentSettings.voiceoverShowOriginal === true,
+        voiceoverSubPos: currentSettings.voiceoverSubPos || null,
+        voiceoverPanelPos: currentSettings.voiceoverPanelPos || null,
+        voiceoverPanelCollapsed: currentSettings.voiceoverPanelCollapsed === true,
       },
     }).catch(() => {});
   }
@@ -659,8 +828,34 @@
 
       .vo-panel-main {
         display: flex;
+        flex-wrap: wrap;   /* у края видео меню уже — кнопки переносятся, а не вылезают */
         gap: 6px;
         align-items: center;
+      }
+
+      /* Ручка перетаскивания меню */
+      .vo-grip {
+        cursor: move;
+        color: #A6ADC8;
+        background: rgba(30, 30, 46, 0.88);
+        border: 1px solid rgba(137, 180, 250, 0.2);
+        border-radius: 8px;
+        padding: 5px 7px;
+        font-size: 16px;
+        line-height: 1;
+        user-select: none;
+        touch-action: none;
+      }
+
+      .vo-panel.dragging .vo-grip {
+        border-color: #89B4FA;
+        color: #89B4FA;
+      }
+
+      /* Свёрнутое меню: остаются только ручка и кнопка «☰ Меню» */
+      .vo-panel.collapsed .vo-panel-main > :not(.vo-grip):not(.vo-btn-collapse),
+      .vo-panel.collapsed .vo-panel-expanded {
+        display: none !important;
       }
 
       .vo-nav-group {
@@ -735,6 +930,15 @@
         text-transform: uppercase;
       }
 
+      .vo-check {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        color: #CDD6F4;
+        font-size: 12px;
+        cursor: pointer;
+      }
+
       .vo-select {
         background: #313244;
         color: #CDD6F4;
@@ -770,12 +974,24 @@
 
       /* ─── Двойные Интерактивные Субтитры (Language Reactor) ──── */
 
+      /* Место и предельный размер задаёт applySubtitlePosition() (по краям видео).
+         Не влезающий текст обрезается сверху: на экране остаются новые строки. */
       .vo-subtitle-container {
         position: absolute;
         bottom: 12%;
         left: 50%;
         transform: translateX(-50%);
+        width: max-content;   /* без этого при left:50% окно не шире половины видео */
         max-width: 85%;
+        max-height: calc(88% - 8px);
+        box-sizing: border-box;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        cursor: move;
+        user-select: none;
+        touch-action: none;
         background: rgba(15, 15, 23, 0.88);
         border: 1px solid rgba(137, 180, 250, 0.25);
         border-radius: 12px;
@@ -791,6 +1007,18 @@
 
       .vo-subtitle-container.visible {
         opacity: 1;
+      }
+
+      .vo-subtitle-container.dragging {
+        border-color: #89B4FA;
+      }
+
+      .vo-subtitle-container.no-orig .vo-sub-orig {
+        display: none;
+      }
+
+      .vo-sub-orig, .vo-sub-trans {
+        flex-shrink: 0;   /* не сжимать строки — лишнее обрежет рамка */
       }
 
       .vo-sub-orig {
